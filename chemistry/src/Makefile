@@ -77,4 +77,4 @@ disk_extract: $(OBJ) disk_extract.o
 	$(FC) $(FFLAGS) disk_extract.o $(OBJ) -o disk_extract
 			
 clean:
-	rm -f -r $(OBJ) *.dSYM disk_main disk_extract
+	rm -f -r $(OBJ) *.mod *.dSYM disk_main disk_extract
