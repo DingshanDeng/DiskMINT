@@ -314,14 +314,6 @@ class Parameters:
     def rstar(self, value):
         self.edit_parameter("rstar", new_value=value, new_units='solar radius', new_description='Stellar radius')
 
-    #  @property
-    #  def pstar(self):
-        #  return self.get_parameter_value("pstar")
-#
-    #  @pstar.setter
-    #  def pstar(self, value):
-        #  self.edit_parameter("pstar", new_value=value, new_units=None, new_description='Position of the star in the RADMC3D')
-
     @property
     def incl(self):
         return self.get_parameter_value("incl")
@@ -642,22 +634,6 @@ class Parameters:
     def factor_wall_height(self, value):
         self.edit_parameter("factor_wall_height", new_value=value, new_units='', new_description='the factor of how much the disk inner wall will be elevated compared to hp')
     
-    #  @property
-    #  def fracs(self):
-        #  return list(self.get_parameter_value("fracs"))
-#
-    #  @fracs.setter
-    #  def fracs(self, value):
-        #  self.edit_parameter("fracs", new_value=value, new_units=None, new_description=None)
-#
-    #  @property
-    #  def ndsd(self):
-        #  return list(self.get_parameter_value("ndsd"))
-#
-    #  @ndsd.setter
-    #  def ndsd(self, value):
-        #  self.edit_parameter("ndsd", new_value=value, new_units=None, new_description=None)
-
     @property
     def chemical_save_dir(self):
         return str(self.get_parameter_value("chemical_save_dir"))
@@ -717,14 +693,6 @@ class Parameters:
     def G0Hab_set(self, value):
         self.edit_parameter("G0Hab_set", new_value=value, new_units=None, new_description='The FUV field G0 in Habbin unit at the stellar radius')
     
-    #  @property
-    #  def dummy(self):
-        #  return self.get_parameter_value("dummy")
-
-    #  @dummy.setter
-    #  def dummy(self, value):
-        #  self.edit_parameter("dummy", new_value=value, new_units=None, new_description=None)
-
     def set_default_parameters(self):
         """
         ##########################################
@@ -739,44 +707,6 @@ class Parameters:
         Remember that any parameter value set by set_default_parameters can be overridden by reading a parameter value from an external source, such as a CSV file, by the function of read_parameters_from_csv. Or it can be directly changed by changing the model class attributes before running the model.
         """
         
-        """
-        # 0. DiskMINT Model Settings
-        # now all DiskMINT model setting is directly
-        # set into the Mint class that for the model
-        #
-        # radmc3d running directory
-        # currently can only work in this root direcotry
-        #  self.file_dir = './'
-        self.file_dir = os.getcwd()+'/'
-        #
-        # whether to start over from beginning
-        # if we only want to change the gas-to-dust ratio
-        # it will be fine to start from previous GS init setup to save time
-        self.bool_startover  = True
-        # if the startover set to True, all the following parameters would
-        # be valid and need to be set up properly
-        self.data_dir_readin = ''
-        # the read_in_type can be 'gaussian' # or 'vhse'
-        self.read_in_type    = ''
-        self.prev_setup_name = ''
-        #
-        # whether created new Dust Kappa File
-        # so that want to calculate dust parameters
-        # such as fracs and aave instead of reading in
-        self.bool_MakeDustKappa = False
-        #
-        # whether to compute the SED
-        self.bool_SED           = True
-        #
-        # whether to use the VHSE distribution
-        self.bool_VHSE          = True
-        #
-        # whether to run the chemical network
-        self.bool_chemistry     = True
-        #
-        # whether to save the radmc3d model results in another folder
-        self.bool_savemodel     = True
-        """
         #################################################
         """
         1. RADMC3D Setup
@@ -1117,13 +1047,6 @@ class Parameters:
         
         return 1
 
-"""
-para = parameters()
-para.read_parameters_from_csv(filename='../test_parameters.dat')
-print(para.parameters)
-print(para.mdiskd)
-"""
-
 class Mint:
     def __init__(self, parameters, file_dir=os.getcwd()):
         """
@@ -1266,16 +1189,6 @@ class Mint:
         
         # set up wavelength
         self.setup_wavelengths(para)
-
-        """
-        #  the dust info can also be directly read in from inp files
-        if self.bool_MakeDustKappa:
-            self.setup_dust_info(para)
-        #  elif len(para.ndsd)
-        else:
-            #  then the dust info needs to in read from .inp files
-            self.readin_dust_info(file_dir=self.file_dir)
-        """
 
     def setup_radmc3d_grid(self, para):
         # Use the parameters object to set up the radmc3d model grid
