@@ -16,12 +16,13 @@ maintained by Cornelis Dullemond
 manully took out the radmc3dOctree support below
 """
 
-import os, sys, copy
+import os
+
 import numpy as np
 
 from . import constants as const
-from . import model
 from . import dustopac
+
 
 class radmc3dGrid(object):
     """ Class for spatial and frequency grid used by RADMC-3D.

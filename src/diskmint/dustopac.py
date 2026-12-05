@@ -16,28 +16,11 @@ maintained by Cornelis Dullemond
 manully took out the radmc3dOctree support below
 """
 
-import os, sys, copy
-import traceback
 
-# import warnings
-
-try:
-    import numpy as np
-    from scipy.interpolate import interp1d
-    import subprocess as sp
-except ImportError:
-    np = None
-    interp1d = None
-    scipy = None
-    sp = None
-    print(' Numpy or Scipy or subprocess cannot be imported ')
-    print(' To use this python module, you need to install Numpy, Scipy, and subprocess')
-    print(traceback.format_exc())
-
+import numpy as np
 
 from . import constants as const
-from . import model
-from . import modelgrid
+
 
 class radmc3dDustOpac(object):
     """

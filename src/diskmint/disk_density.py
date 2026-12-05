@@ -15,42 +15,24 @@ as well as the initial setups that was called as
 wrapper_model_parameters.py
 """
 
-import os, sys, copy, time
-import shutil, subprocess
-import traceback
+import copy
+import os
+import shutil
+import subprocess
+import time
+
+import numpy as np
+import scipy.optimize
+from scipy import interpolate
+from scipy.optimize import curve_fit
 
 from . import constants as const
-from . import model
-from . import modelgrid
 from . import dustopac
-
-# sys.path.append(os.getcwd())
-# print('current working directory at: ', os.getcwd())
-
-try:
-    import numpy as np
-    from scipy import interpolate
-    import scipy.optimize
-    from scipy.optimize import curve_fit
-except ImportError:
-    np = None
-    interpolate = None
-    scipy = None
-    print(' Numpy or Scipy cannot be imported ')
-    print(' To use this python module, you need to install Numpy, Scipy')
-    print(traceback.format_exc())
+from . import modelgrid
 
 # np.trapz was removed in NumPy 2.0; np.trapezoid is the replacement.
 # This shim keeps compatibility with NumPy < 2.0 (Python 3.8 environments).
-_trapz = np.trapezoid if (np is not None and hasattr(np, 'trapezoid')) else (getattr(np, 'trapz', None) if np is not None else None)
-
-# try:
-#     import radmc3dPy
-# except ImportError:
-#     radmc3dPy = None
-#     print(' radmc3dPy cannot be imported ')
-#     print(' To use this python module, you need to install radmc3dPy')
-#     print(traceback.format_exc())
+_trapz = np.trapezoid if hasattr(np, 'trapezoid') else np.trapz
 
 """
 functions

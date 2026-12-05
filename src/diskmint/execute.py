@@ -6,41 +6,15 @@
 # new version updated: 08/10/2025
 # DiskMINT v1.5.0
 
-import os, sys, copy
-import datetime 
+import datetime
 import glob
-import shutil # , subprocess
-import traceback
+import os
+import shutil
 
-from . import constants as const
-from . import model
+import numpy as np
+
 from . import disk_density as dd
 from . import modelgrid
-from . import dustopac
-
-# sys.path.append(os.getcwd())
-# print('current working directory at: ', os.getcwd())
-
-try:
-    import numpy as np
-    from scipy import interpolate
-    import scipy.optimize
-    from scipy.optimize import curve_fit
-except ImportError:
-    np = None
-    interpolate = None
-    scipy = None
-    print(' Numpy or Scipy cannot be imported ')
-    print(' To use this python module, you need to install Numpy, Scipy')
-    print(traceback.format_exc())
-
-# try:
-#     import radmc3dPy
-# except ImportError:
-#     radmc3dPy = None
-#     print(' radmc3dPy cannot be imported ')
-#     print(' To use this python module, you need to install radmc3dPy')
-#     print(traceback.format_exc())
 
 
 def runmodel(mint, test_alliteration=False):

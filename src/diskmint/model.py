@@ -6,19 +6,13 @@
 # new version updated: 04/08/2025
 # DiskMINT v1.5.0
 
-import copy, os
-import traceback
+import os
 
-try:
-    import numpy as np
-except ImportError:
-    np = None
-    print(' Numpy cannot be imported ')
-    print(' To use this python module,  you need to install Numpy')
-    print(traceback.format_exc())
+import numpy as np
 
-from .constants import *
 from . import disk_density as dd
+from .constants import au, ms, rs
+
 
 class Parameters:
     """
