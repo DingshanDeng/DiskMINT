@@ -3,11 +3,15 @@
 # author: Dingshan Deng @ University of Arizona
 # contact: dingshandeng@arizona.edu
 # created: 05/18/2023
-# new version updated: 08/10/2025
-# DiskMINT v1.5.0
+# Part of DiskMINT; the package version is set in pyproject.toml
+# (available as diskmint.__version__).
+"""Run a DiskMINT model: ``runmodel`` drives the RADMC-3D / VHSE / settling /
+chemistry sequence for a ``model.Mint`` object.
+"""
 
 import datetime
 import glob
+import logging
 import os
 import shutil
 
@@ -15,6 +19,8 @@ import numpy as np
 
 from . import disk_density as dd
 from . import modelgrid
+
+logger = logging.getLogger(__name__)
 
 
 def runmodel(mint, test_alliteration=False):
@@ -36,7 +42,7 @@ def runmodel(mint, test_alliteration=False):
 
     # Get the absolute path to the directory
     current_dir = os.path.dirname(os.path.abspath(__file__))
-    print('current working directory:\n' + current_dir)
+    logger.info('current working directory:\n' + current_dir)
     code_start_dir = current_dir
 
     # Change the current working directory to the path containing the radmc3d model files
@@ -44,21 +50,21 @@ def runmodel(mint, test_alliteration=False):
     os.chdir(target_dir)
 
     current_dir = os.path.dirname(os.path.abspath(__file__))
-    print('current working directory (after changed):\n' + current_dir)
+    logger.info('current working directory (after changed):\n' + current_dir)
 
     if mint.bool_MakeDustKappa:
-        print('the DiskMINT module does not support making the opacity files here')
-        print('Please make your own Dust Kappa and feed into the Model')
-        print('Here the setup amin and amax are used to make the neccessary information')
+        logger.info('the DiskMINT module does not support making the opacity files here')
+        logger.info('Please make your own Dust Kappa and feed into the Model')
+        logger.info('Here the setup amin and amax are used to make the neccessary information')
         #  os.system("rm dustkappa_*.inp")
         #  os.system("python makedustkappa.py")
         mint.setup_dust_info(para)
         #  elif len(para.ndsd)
     else:
-        print('reading pre set a_ave.inp, fracs.inp, fracs_nb.inp, and ndsd.inp')
+        logger.info('reading pre set a_ave.inp, fracs.inp, fracs_nb.inp, and ndsd.inp')
         #  then the dust info needs to in read from .inp files
         mint.readin_dust_info(file_dir=mint.file_dir)
-        print('pre set a_ave.inp, fracs.inp, fracs_nb.inp, and ndsd.inp are read')
+        logger.info('pre set a_ave.inp, fracs.inp, fracs_nb.inp, and ndsd.inp are read')
 
     #
     # Clean old files
@@ -84,7 +90,7 @@ def runmodel(mint, test_alliteration=False):
         #  import wrapper_scripts.wrapper_disk_density as dd
 
         dd.problem_setup(mint)
-        print("Done with problem_setup setup")
+        logger.info("Done with problem_setup setup")
 
         nr_redundant_itr = 3
         i_redundant_iter = 1
@@ -96,33 +102,33 @@ def runmodel(mint, test_alliteration=False):
         key_out = 0
         while not key_out:
             if os.path.isfile(fname):
-                print('successfully obtained the dust_temperature.dat')
+                logger.info('successfully obtained the dust_temperature.dat')
                 key_out = 1
             
             elif i_redundant_iter <= nr_redundant_itr:
                 i_redundant_iter += 1
-                print("run the initial radmc3d mctherm for #%i time"%(i_redundant_iter))
+                logger.info("run the initial radmc3d mctherm for #%i time"%(i_redundant_iter))
                 
                 # os.system(command_mctherm)
                 dd.get_new_dust_temperature(mint, command=command_mctherm, bool_clean_dusttemp_midplane=mint.bool_clean_dusttemp_midplane)
                 
             else:
-                print('Something wrong with the initial iteration, check the code before proceeding')
+                logger.error('Something wrong with the initial iteration, check the code before proceeding')
                 key_out = 1
                 proceed_code = False
     
     # read in the previous files        
     else:
-        print('Using previous setups as the initial Gaussian distribution')
+        logger.info('Using previous setups as the initial Gaussian distribution')
 
         dd.problem_setup(mint)
-        print("Done with problem_setup setup")
-        print('Copy the files needed from previous runs')
+        logger.info("Done with problem_setup setup")
+        logger.info('Copy the files needed from previous runs')
 
         # file_dir_readin = '../result_radmcfiles/' + prev_setup_name + '/'
         file_dir_readin = mint.data_dir_readin + mint.prev_setup_name + '/'
 
-        print(file_dir_readin)
+        logger.info(file_dir_readin)
 
         if mint.read_in_type == 'Gaussian':
             filein_list = ['stars.inp', 'dustopac.inp', 'fracs.inp', 'aave.inp', 'fracs_numb.inp', 'amr_grid.inp',
@@ -195,7 +201,7 @@ def runmodel(mint, test_alliteration=False):
         while key_out == 0:
             
             i_iter = int(i_iter + 1)
-            print('start iteration #%i'%(i_iter))
+            logger.info('start iteration #%i'%(i_iter))
             
             """
             previous version,
@@ -233,7 +239,7 @@ def runmodel(mint, test_alliteration=False):
                     # solve the dust settling
                     #
                     dd.set_dust_settling(mint, verbose=True)
-                    print('dust and gas are de-coupled, rhodust is updated according to the settling solver at itr #%i'%(i_iter))
+                    logger.info('dust and gas are de-coupled, rhodust is updated according to the settling solver at itr #%i'%(i_iter))
                     
                     # move the new files as the input
                     os.system('mv dust_density_settled.new dust_density.inp')
@@ -284,21 +290,21 @@ def runmodel(mint, test_alliteration=False):
             filename2 = "gas_temperature_mdust_VHSE_" + str(i_iter) + ".inp"
             os.system("cp gas_temperature.inp " + filename2)
             
-            print('the input files for this iteration (= the files for previous iteration) are saved as\n%s\n%s\n%s'%(filename0, filename1, filename2))
+            logger.info('the input files for this iteration (= the files for previous iteration) are saved as\n%s\n%s\n%s'%(filename0, filename1, filename2))
             
             # the ratio g2d grid
             if os.path.exists('ratio_g2d_grid.dat'):
                 filename3 = "ratio_g2d_grid_VHSE_" + str(i_iter) + ".dat"
                 os.system("cp ratio_g2d_grid.dat " + filename3)
                 
-                print('%s is also saved'%(filename3))
+                logger.info('%s is also saved'%(filename3))
                 
             if mint.bool_clean_dusttemp_midplane:
                 # the original dust temperature for the previous iteration
                 filename4 = "dust_temperature_originalmidplane_mdust_VHSE_" + str(i_iter) + ".dat"
                 os.system("cp dust_temperature_originalmidplane.dat " + filename4)
 
-                print('%s is also saved'%(filename4))
+                logger.info('%s is also saved'%(filename4))
 
             # 
             # # the NEW ratio g2d
@@ -331,41 +337,41 @@ def runmodel(mint, test_alliteration=False):
                 difference_test[np.isnan(difference_test)] = 0
                 difference_test_max_t = np.nanmax(difference_test)
                 difference_test_mean_t = np.nanmean(difference_test)
-                print('-------------')
-                print('test the Tgas differences of rho between the two iterations')
-                print('delta_T/T with mean %.3e and max %.3e' % (difference_test_mean_t, difference_test_max_t))
+                logger.info('-------------')
+                logger.info('test the Tgas differences of rho between the two iterations')
+                logger.info('delta_T/T with mean %.3e and max %.3e' % (difference_test_mean_t, difference_test_max_t))
 
             difference_test = np.abs((rhogas2 - rhogas1)/rhogas1)
             difference_test[rhogas2 <= 1e-20] = 0
             difference_test[np.isnan(difference_test)] = 0
             difference_test_max_t = np.nanmax(difference_test)
             difference_test_mean_t = np.nanmean(difference_test)
-            print('-------------')
-            print('test the rhogas differences of rho between the two iterations')
-            print('delta_rho/rho with mean %.3e and max %.3e' % (difference_test_mean_t, difference_test_max_t))
-            print('-------------')
+            logger.info('-------------')
+            logger.info('test the rhogas differences of rho between the two iterations')
+            logger.info('delta_rho/rho with mean %.3e and max %.3e' % (difference_test_mean_t, difference_test_max_t))
+            logger.info('-------------')
             
             if not test_alliteration:
                 if i_iter <= 1:
-                    print('finished the %i iteration for VHSE from an arbitrary gaussian distribution; now move on.'%(i_iter))
+                    logger.info('finished the %i iteration for VHSE from an arbitrary gaussian distribution; now move on.'%(i_iter))
 
                     # here we make sure the max differences are still inf since the first iteration should not count.
                     difference_test_max_prev_itr = np.inf
                     difference_test_mean_prev_itr = np.inf
                 
                 elif np.nanmean(difference_test) < 1e-20:
-                    print('the new density seem to be identical to the previous iteration')
+                    logger.info('the new density seem to be identical to the previous iteration')
                     
                     if i_redundant_iter < nr_redundant_itr:
-                        print('something wrong in this iteration, repeat this iteration #%i'%(i_iter))
+                        logger.warning('something wrong in this iteration, repeat this iteration #%i'%(i_iter))
                         
                         i_iter = int(i_iter - 1)
                         i_redundant_iter = int(i_redundant_iter + 1)
                         
-                        print('this will be the the #%i redundant iteration'%(i_redundant_iter))
+                        logger.info('this will be the the #%i redundant iteration'%(i_redundant_iter))
                     
                     else:
-                        print('a lot iterations have issues, meet the stop criteria, please check the code before proceeding')
+                        logger.error('a lot iterations have issues, meet the stop criteria, please check the code before proceeding')
                         key_out = 1
                         # proceed_code = False
                 
@@ -373,17 +379,17 @@ def runmodel(mint, test_alliteration=False):
                     
                     different_criteria = 0.05 # 0.1 and 0.05 tried in the past
                     if np.nanmax(difference_test) < different_criteria:
-                        print('the delta_rho/rho is less than criteria of %.2f'%(different_criteria))
-                        print('meet the criteria at itr %i' % (i_iter))
+                        logger.info('the delta_rho/rho is less than criteria of %.2f'%(different_criteria))
+                        logger.info('meet the criteria at itr %i' % (i_iter))
                         proceed_code = True
                         key_out = 1 
                         
                     elif (difference_test_mean_t >= difference_test_mean_prev_itr) & (difference_test_max_t >= difference_test_max_prev_itr):
-                        print('the differences starts to increase from this iteration')
-                        print('the delta_rho/rho in previous iterations are with\nmean %.3e and max %.3e' % (difference_test_mean_prev_itr, difference_test_max_prev_itr))
-                        print('the current set up might not be able to decrease this difference and converge into the set up criteria')
-                        print('please consider increase nr and nphot')
-                        print('code still proceed; be careful with the results.')
+                        logger.info('the differences starts to increase from this iteration')
+                        logger.info('the delta_rho/rho in previous iterations are with\nmean %.3e and max %.3e' % (difference_test_mean_prev_itr, difference_test_max_prev_itr))
+                        logger.info('the current set up might not be able to decrease this difference and converge into the set up criteria')
+                        logger.info('please consider increase nr and nphot')
+                        logger.warning('code still proceed; be careful with the results.')
                         proceed_code = True
                         key_out = 1
                         
@@ -391,17 +397,17 @@ def runmodel(mint, test_alliteration=False):
                         difference_test_max_prev_itr  = difference_test_max_t
                         difference_test_mean_prev_itr = difference_test_mean_t
             
-            print('-------------')
-            print("i_iter %i done" % (i_iter))
-            print('-------------')
+            logger.info('-------------')
+            logger.info("i_iter %i done" % (i_iter))
+            logger.info('-------------')
             
             if i_iter >= nloops:
-                print('Went through (%i) iterations, larger than the requested number (%i); loop out'%(i_iter, nloops))
+                logger.info('Went through (%i) iterations, larger than the requested number (%i); loop out'%(i_iter, nloops))
                 key_out = 1
             
             if key_out == 1:
-                print('this is the last iteration in VHSE')
-                print('-------------')
+                logger.info('this is the last iteration in VHSE')
+                logger.info('-------------')
                 
                 # # record the last ratio_g2d_grid as dat instead of new
                 # filename = "ratio_g2d_grid.dat"
@@ -409,11 +415,11 @@ def runmodel(mint, test_alliteration=False):
                 if not proceed_code:
                     if i_iter > int(nloops / 2.0):
                         proceed_code = True
-                        print('Went though (%i) iterations. At least half of the required iterations (requested nloop = %i) have finished, code proceed, but careful on the final results'%(i_iter, nloops))
+                        logger.warning('Went though (%i) iterations. At least half of the required iterations (requested nloop = %i) have finished, code proceed, but careful on the final results'%(i_iter, nloops))
                         
                     else:
                         proceed_code = False
-                        print('The code has some issues, meet the stop criteria, please check the code before proceeding')
+                        logger.error('The code has some issues, meet the stop criteria, please check the code before proceeding')
                     
                 if proceed_code:
                     #
@@ -445,9 +451,9 @@ def runmodel(mint, test_alliteration=False):
                 filename3 = "ratio_g2d_grid_GS_" + "final_before_dustset.dat"
                 os.system("cp ratio_g2d_grid.dat " + filename3)
 
-            print('the files for this iteration are saved as\n%s\n%s\n%s'%(filename0, filename1, filename2))
+            logger.info('the files for this iteration are saved as\n%s\n%s\n%s'%(filename0, filename1, filename2))
             if os.path.exists('ratio_g2d_grid.dat'):
-                print('%s is also saved'%(filename3))
+                logger.info('%s is also saved'%(filename3))
             
             # move the new files as the input
             os.system('mv dust_density_settled.new dust_density.inp')
@@ -484,9 +490,9 @@ def runmodel(mint, test_alliteration=False):
             filename3 = "ratio_g2d_grid_VHSE_" + str(i_iter) + "_before_fragordrift.dat"
             os.system("cp ratio_g2d_grid.dat " + filename3)
 
-        print('the files for this iteration are saved as\n%s\n%s\n%s'%(filename0, filename1, filename2))
+        logger.info('the files for this iteration are saved as\n%s\n%s\n%s'%(filename0, filename1, filename2))
         if os.path.exists('ratio_g2d_grid.dat'):
-                print('%s is also saved'%(filename3))
+                logger.info('%s is also saved'%(filename3))
                 
         #
         # Put the fragmentation/radial drift
@@ -581,17 +587,17 @@ def runmodel(mint, test_alliteration=False):
         if not os.path.exists(save_dir_t):
         # If it does not exist, create the directory
             os.makedirs(save_dir_t)
-            print(f"Directory '{save_dir_t}' created.")
+            logger.info(f"Directory '{save_dir_t}' created.")
         else:
-            print(f"Directory '{save_dir_t}' already exists.")
+            logger.info(f"Directory '{save_dir_t}' already exists.")
         
         #
         # save the radmc3d model to the data directory
         #
         dd.savemodel(mint, save_dir=os.path.join(para.chemical_save_dir, para.chemical_save_name), model_dir=mint.file_dir)
         
-        print('also saving the parameter files to')
-        print('%s'%(os.path.join(para.chemical_save_dir, para.chemical_save_name)))
+        logger.info('also saving the parameter files to')
+        logger.info('%s'%(os.path.join(para.chemical_save_dir, para.chemical_save_name)))
         
         #
         # save the chemistry files
@@ -618,17 +624,17 @@ def runmodel(mint, test_alliteration=False):
 
             # Create the directory if it doesn't exist
             os.makedirs(data_save_dir, exist_ok=True)
-            print(f"Directory '{data_save_dir}' is ready.")
+            logger.info(f"Directory '{data_save_dir}' is ready.")
 
             # Patterns of files to move
             file_patterns = ['COinitgrid-*.dat', 'COendgrid-*.chem']
             for pattern in file_patterns:
                 matching_files = glob.glob(os.path.join(mint.file_dir, pattern))
                 if not matching_files:
-                    print(f"No files found for pattern: {pattern}")
+                    logger.info(f"No files found for pattern: {pattern}")
                 for file_path in matching_files:
                     dst_path = os.path.join(data_save_dir, os.path.basename(file_path))
-                    print(f"Moving: {file_path} → {dst_path}")
+                    logger.info(f"Moving: {file_path} → {dst_path}")
                     shutil.move(file_path, dst_path)
                 
             """save all ab files for all the molecules that are included in the current chemical network -- this is most to help specify the name of the file"""
@@ -643,7 +649,7 @@ def runmodel(mint, test_alliteration=False):
                 timestamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
                 dst = f"{dst_base}_copy_{timestamp}"
 
-            print(f"Moving: {src} → {dst}")
+            logger.info(f"Moving: {src} → {dst}")
             shutil.move(src, dst)
         
         # NOTE (Developing)
@@ -652,10 +658,10 @@ def runmodel(mint, test_alliteration=False):
         
         # save all of the chemistry outputs
         
-    print('----------------------')
-    print('finished the model for')
-    print('%s'%(para.chemical_save_name))
-    print('----------------------')
+    logger.info('----------------------')
+    logger.info('finished the model for')
+    logger.info('%s'%(para.chemical_save_name))
+    logger.info('----------------------')
     
     return proceed_code
 

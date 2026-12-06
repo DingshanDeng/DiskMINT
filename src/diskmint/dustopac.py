@@ -3,23 +3,24 @@
 # author: Dingshan Deng @ University of Arizona
 # contact: dingshandeng@arizona.edu
 # created: 04/14/2025
-# new version updated: 04/14/2025
-# DiskMINT v1.5.0
+# Part of DiskMINT; the package version is set in pyproject.toml
+# (available as diskmint.__version__).
 
 
-"""
-Many of the following functions 
-are based on the radmc3dPy v2.0.0 
-by Attila Juhasz, 
-maintained by Cornelis Dullemond
+"""Dust opacity reader (``radmc3dDustOpac``).
 
-manully took out the radmc3dOctree support below
+Based on radmc3dPy v2.0.0 by Attila Juhasz, maintained by Cornelis Dullemond,
+with the octree support removed.
 """
 
+
+import logging
 
 import numpy as np
 
 from . import constants as const
+
+logger = logging.getLogger(__name__)
 
 
 class radmc3dDustOpac(object):
@@ -292,7 +293,7 @@ class radmc3dDustOpac(object):
         for i in range(len(ext)):
             if scatmat[i]:
                 fname = 'dustkapscatmat_' + ext[i] + '.inp'
-                print('Reading ' + fname)
+                logger.info('Reading ' + fname)
 
                 references = ""
                 glue = ""
@@ -362,7 +363,7 @@ class radmc3dDustOpac(object):
                 if not old:
                     fname = 'dustkappa_' + ext[i] + '.inp'
 
-                    print('Reading '+fname)
+                    logger.info('Reading '+fname)
 
                     references = ""
                     glue = ""
@@ -434,7 +435,7 @@ class radmc3dDustOpac(object):
 
                 else:
                     fname = 'dustopac_' + ext[i] + '.inp'
-                    print('Reading '+fname)
+                    logger.info('Reading '+fname)
                     freq = np.fromfile('frequency.inp', count=-1, sep=" ", dtype=np.float64)
                     nfreq = int(freq[0])
                     freq = freq[1:]

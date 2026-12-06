@@ -3,6 +3,8 @@ chemistry/src/*.o
 chemistry/src/*.mod
 chemistry/bin/disk_extract
 chemistry/bin/disk_main
+# prebuilt example binaries (not shipped; build with `make chemistry`)
+chemistry/bin_example_linux/
 
 # Ignore the output from the examples
 examples/example_diskmint_models/*/data/
@@ -94,8 +96,8 @@ instance/
 # Scrapy stuff:
 .scrapy
 
-# Sphinx documentation
-# docs/_build/
+# Sphinx documentation (built locally; ReadTheDocs builds from docs/source)
+docs/_build/
 
 # PyBuilder
 .pybuilder/

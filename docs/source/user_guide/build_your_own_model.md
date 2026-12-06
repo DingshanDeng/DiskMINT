@@ -163,7 +163,7 @@ mint.bool_VHSE          = True
 mint.n_vhse_loop        = 20   # number of RT+hydrostatic iterations
 mint.bool_chemistry     = True
 mint.bool_savemodel     = True
-mint.chem_code_dir      = "/path/to/DiskMINT/chemistry/reducedRGH22"
+mint.chem_code_dir      = "reducedRGH22"   # shipped network; or a full path to your own copy
 
 exe.runmodel(mint, test_alliteration=False)
 ```

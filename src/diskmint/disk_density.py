@@ -3,19 +3,15 @@
 # author: Dingshan Deng @ University of Arizona
 # contact: dingshandeng@arizona.edu
 # created: 05/18/2023
-# new version updated: 07/11/2025
-# DiskMINT v1.5.0
+# Part of DiskMINT; the package version is set in pyproject.toml
+# (available as diskmint.__version__).
 
-"""
-Here I will define the key functions to calculate the disk density
-in VHSE and also set up the initial inputs for chemical network
-
-This will be based on the disk density file in v3.1alpha
-as well as the initial setups that was called as
-wrapper_model_parameters.py
+"""Disk structure: density set-up, VHSE solver, gas temperature, dust settling,
+RADMC-3D input/output and the interface to the chemical network.
 """
 
 import copy
+import logging
 import os
 import shutil
 import subprocess
@@ -29,6 +25,8 @@ from scipy.optimize import curve_fit
 from . import constants as const
 from . import dustopac
 from . import modelgrid
+
+logger = logging.getLogger(__name__)
 
 # np.trapz was removed in NumPy 2.0; np.trapezoid is the replacement.
 # This shim keeps compatibility with NumPy < 2.0 (Python 3.8 environments).
@@ -259,19 +257,19 @@ def place_ratio_g2d(ratio_g2d, shape=None,
     #  print(ratio_g2d.shape)
     
     if type(ratio_g2d) in [int, float, np.int32, np.int64, np.float32, np.float64]:
-        print('the g2d ratio set up is a constant (float or float64 or integer), with ratio_g2d=%.2f' % (ratio_g2d))
+        logger.info('the g2d ratio set up is a constant (float or float64 or integer), with ratio_g2d=%.2f' % (ratio_g2d))
 
         return ratio_g2d
 
     elif coord == 'cyl':
-        print('sample the g2d to cylindrical coordinate acoording to cyl and the shape')
+        logger.info('sample the g2d to cylindrical coordinate acoording to cyl and the shape')
 
         if shape == None:
             nr, nz, nphi = len(rc_cyl), len(zrc_cyl), len(phic)
             shape = tuple(np.array([nr, ntheta, nphi]))
 
         if ratio_g2d.shape == shape:
-            print('the shape of set up ratio_g2d matches with the sigmad,\nthus using the pre-set ratio g2d grid')
+            logger.info('the shape of set up ratio_g2d matches with the sigmad,\nthus using the pre-set ratio g2d grid')
 
             return ratio_g2d
 
@@ -281,8 +279,7 @@ def place_ratio_g2d(ratio_g2d, shape=None,
                 'nor a 2d reference function.\n'+\
                 'It has to be a 3d grid that matches with the spatial grid in radmc3d (in spherical coordinate) or '+\
                 'a reference 2d array (refer to the example).'
-            print(
-                'the set up ratio_g2d is a reference value, '+\
+            logger.info('the set up ratio_g2d is a reference value, '+\
                 'interpolate will be made to generate the estimated ratio_g2d at different spatial grid')
 
             # the reference ratio g2d is the one setup in the parameters.py
@@ -308,7 +305,7 @@ def place_ratio_g2d(ratio_g2d, shape=None,
 
     else:
         # here coord == 'sph'
-        print('the g2d ratio is setup as a function of radius and it needs to be sampled to spherical coordinate')
+        logger.info('the g2d ratio is setup as a function of radius and it needs to be sampled to spherical coordinate')
 
         if shape == None:
             nr, ntheta, nphi = len(rc), len(thetac), len(phic)
@@ -317,7 +314,7 @@ def place_ratio_g2d(ratio_g2d, shape=None,
             nr, ntheta, nphi = shape
 
         if ratio_g2d.shape == shape:
-            print('the shape of set up ratio_g2d matches with the sigmad,\nthus using the pre-set ratio g2d grid')
+            logger.info('the shape of set up ratio_g2d matches with the sigmad,\nthus using the pre-set ratio g2d grid')
 
             return ratio_g2d
 
@@ -326,7 +323,7 @@ def place_ratio_g2d(ratio_g2d, shape=None,
                 'the shape of ratio_g2d does not match with the grid,'+\
                 ' nor a 2d reference function.\nIt has to be a 3d grid that matches with the spatial grid in radmc3d'+\
                 '(in spherical coordinate) or a reference 2d array (refer to the example).'
-            print('the set up ratio_g2d is a reference value,'+\
+            logger.info('the set up ratio_g2d is a reference value,'+\
                   'interpolate will be made to generate the estimated ratio_g2d at different spatial grid')
 
             # DENSE grid
@@ -552,23 +549,23 @@ def place_rhodust_all(mint, rhod_total_input,
         fracgrid_total_dust_2 = mint.sigmad_2/mint.sigmad
 
         if verbose:
-            print('-------------------------')
+            logger.info('-------------------------')
             index_t = (fracgrid_total_dust_1 + fracgrid_total_dust_2 - 1 < 1e-90)
-            print('check: where the total of sigma is not 1:', mint.sigmad[index_t])
+            logger.info('%s %s', 'check: where the total of sigma is not 1:', mint.sigmad[index_t])
 
         # set up the fraction of the dust for each size bin
         fracs_sizebin_dust_1 = np.array(mint.fracs[0:para.nr_dust_1])
         fracs_sizebin_dust_2 = np.array(mint.fracs[para.nr_dust_1:para.nr_dust_1+para.nr_dust_2])
         if verbose:
-            print('frac for dust1, dust2:', np.average(fracgrid_total_dust_1), np.average(fracgrid_total_dust_2))
-            print('frac_dust_1:', fracs_sizebin_dust_1)
-            print('frac_dust_2:', fracs_sizebin_dust_2)
-            print('sum of frac1, frac2:', np.sum(fracs_sizebin_dust_1), np.sum(fracs_sizebin_dust_2))
+            logger.info('%s %s %s', 'frac for dust1, dust2:', np.average(fracgrid_total_dust_1), np.average(fracgrid_total_dust_2))
+            logger.info('%s %s', 'frac_dust_1:', fracs_sizebin_dust_1)
+            logger.info('%s %s', 'frac_dust_2:', fracs_sizebin_dust_2)
+            logger.info('%s %s %s', 'sum of frac1, frac2:', np.sum(fracs_sizebin_dust_1), np.sum(fracs_sizebin_dust_2))
 
         if verbose:
-            print('-------------------------')
+            logger.info('-------------------------')
             index_t = (mint.rhod * fracgrid_total_dust_1 - mint.rhod_1 < 1e-90)
-            print('check: where the rhod_1 is not correctly cast to fraction_1:', mint.sigmad[index_t])
+            logger.info('%s %s', 'check: where the rhod_1 is not correctly cast to fraction_1:', mint.sigmad[index_t])
 
         rhodust_a = np.zeros(list(mint.rhod.shape) + [para.dust_spec_nr])
         # mdust_orig_eachsize = np.zeros(list(mint.rhod.shape) + [para.dust_spec_nr])
@@ -589,7 +586,7 @@ def place_rhodust_all(mint, rhod_total_input,
     if bool_dust_fragmentation:
         """NOTE under development"""
         if verbose:
-            print('start redistribute dust based on the fragmentation threshold')
+            logger.info('start redistribute dust based on the fragmentation threshold')
         
         #-------------  NEED THESE INPUTS ------------------
         # these input values will be put in the parameter array
@@ -647,7 +644,7 @@ def place_rhodust_all(mint, rhod_total_input,
         (developing) use fragmentation and drifting together
         """
         if verbose:
-            print('start redistribute dust based on the radial drift threshold')
+            logger.info('start redistribute dust based on the radial drift threshold')
               
         #-------------  NEED THESE INPUTS ------------------
         # these input values will be put in the parameter array
@@ -674,8 +671,8 @@ def place_rhodust_all(mint, rhod_total_input,
             # and they will become equalibrium states in a short time
             if mint.a_ave[ia] >= a_drift:
                 if verbose:
-                    print('the %.2f cm dust grain drifted in'%(mint.a_ave[ia]))
-                    print('this is dust grain #%i'%(ia))
+                    logger.info('the %.2f cm dust grain drifted in'%(mint.a_ave[ia]))
+                    logger.info('this is dust grain #%i'%(ia))
                     
                 # mass_increase = Mtotal / old_Minside 
                 # 2 * (rhod_total_input * mint.vol).sum(0).sum(0).sum(0)
@@ -691,8 +688,8 @@ def place_rhodust_all(mint, rhod_total_input,
                 rhodust_a_t[select_outside_radii, :, 0, ia] = const.mu * 0.01 * mint.fracs[ia] # 1e-199
                 
         if verbose:
-            print('the mass drifted in is')
-            print(mass_drift_in/const.ms, '[ms]')
+            logger.info('the mass drifted in is')
+            logger.info('%s %s', mass_drift_in/const.ms, '[ms]')
 
         # sum up the mass inside, which was the previous mass inside before the drifting
         rhodust_all_t = rhodust_a_t.sum(3)
@@ -702,10 +699,10 @@ def place_rhodust_all(mint, rhod_total_input,
         mass_increase = mass_drift_in/mass_was_inside
         
         if verbose:
-            print('the mass that was previously inside was')
-            print(mass_was_inside/const.ms, '[ms]')
-            print('the mass increase fraction is')
-            print(mass_increase)
+            logger.info('the mass that was previously inside was')
+            logger.info('%s %s', mass_was_inside/const.ms, '[ms]')
+            logger.info('the mass increase fraction is')
+            logger.info(mass_increase)
             
         rhodust_a_t[select_inside_radii, :, 0, :] = rhodust_a_t[select_inside_radii, :, 0, :] * (1 + mass_increase)
                 
@@ -722,34 +719,34 @@ def place_rhodust_all(mint, rhod_total_input,
         rhodust_a = rhodust_a_t
     
     if verbose:
-        print('-------------------------')
-        print('place dust density for each subspecies and sub sizes')
+        logger.info('-------------------------')
+        logger.info('place dust density for each subspecies and sub sizes')
         
-        print('the size of rhodust_all: ', rhodust_a.shape)
+        logger.info('%s %s', 'the size of rhodust_all: ', rhodust_a.shape)
         
         mass_t = 2 * (rhod_total_input * mint.vol).sum(0).sum(0).sum(0)
-        print('input dust disk mass = %.3e [ms]'%(mass_t/const.ms))
+        logger.info('input dust disk mass = %.3e [ms]'%(mass_t/const.ms))
 
         if bool_dust_fragmentation:
-            print('output disk mass before dust grain fragmentation')
+            logger.info('output disk mass before dust grain fragmentation')
             rhodust_a_total = rhodust_a_orig.sum(3)
             mass_t = 2 * (rhodust_a_total * mint.vol).sum(0).sum(0).sum(0)
-            print('output dust disk mass = %.3e [ms]'%(mass_t/const.ms)) 
+            logger.info('output dust disk mass = %.3e [ms]'%(mass_t/const.ms)) 
         
-            print('-------')
-            print('after dust grain relocating')
+            logger.info('-------')
+            logger.info('after dust grain relocating')
         
         rhodust_a_total = np.nansum(rhodust_a, axis=3)
         mass_t = 2 * (rhodust_a_total * mint.vol).sum(0).sum(0).sum(0)
-        print('output dust disk mass = %.3e [ms]'%(mass_t/const.ms))
+        logger.info('output dust disk mass = %.3e [ms]'%(mass_t/const.ms))
 
         rhodust_a_total = np.nansum(rhodust_a[:, :, :, 0:para.nr_dust_1], axis=3)
         mass_t = 2 * (rhodust_a_total * mint.vol).sum(0).sum(0).sum(0)
-        print('output primary dust disk mass = %.3e [ms]'%(mass_t/const.ms))
+        logger.info('output primary dust disk mass = %.3e [ms]'%(mass_t/const.ms))
 
         rhodust_a_total = np.nansum(rhodust_a[:, :, :, para.nr_dust_1:], axis=3)
         mass_t = 2 * (rhodust_a_total * mint.vol).sum(0).sum(0).sum(0)
-        print('output secondary dust disk mass = %.3e [ms]'%(mass_t/const.ms))
+        logger.info('output secondary dust disk mass = %.3e [ms]'%(mass_t/const.ms))
     
     """
     do not convert the mass back because there might be some grains should have smaller mass now;
@@ -798,14 +795,14 @@ def place_surface_density(sigmad_input, shape=None,
     #  print(sigmad_input.shape)
 
     if coord == 'cyl':
-        print('sample the sigma to cylindrical coordinate acoording to cyl and the shape')
+        logger.info('sample the sigma to cylindrical coordinate acoording to cyl and the shape')
 
         if shape == None:
             nr, nz, nphi = len(rc_cyl), len(zrc_cyl), len(phic)
             shape = np.array([nr, nz, nphi])
 
         if sigmad_input.shape == shape:
-            print('the shape of set up sigmad_input matches with the sigmad,\nthus using the pre-set ratio sigma grid')
+            logger.info('the shape of set up sigmad_input matches with the sigmad,\nthus using the pre-set ratio sigma grid')
 
             return sigmad_input
 
@@ -817,7 +814,7 @@ def place_surface_density(sigmad_input, shape=None,
                 'It has to be a 3d grid that matches with the spatial grid in radmc3d (in spherical coordinate) or '+\
                 'a reference 2d array (refer to the example).'
             
-            print('the set up sigmad_input is a reference value, '+\
+            logger.info('the set up sigmad_input is a reference value, '+\
                 'interpolate will be made to generate the estimated sigmad_input at different spatial grid')
 
             # the reference ratio sigma is the one setup in the parameters.py
@@ -841,7 +838,7 @@ def place_surface_density(sigmad_input, shape=None,
             return sigmad_input_grid_cyl
 
     else:
-        print('the sigma ratio is setup as a function of radius and it needs to be sampled to spherical coordinate')
+        logger.info('the sigma ratio is setup as a function of radius and it needs to be sampled to spherical coordinate')
 
         if shape == None:
             nr, ntheta, nphi = len(rc), len(thetac), len(phic)
@@ -853,7 +850,7 @@ def place_surface_density(sigmad_input, shape=None,
         # print(sigmad_input.shape == shape)
         
         if sigmad_input.shape == shape:
-            print('the shape of set up sigmad_input matches with the sigmad,\nthus using the pre-set ratio sigma grid')
+            logger.info('the shape of set up sigmad_input matches with the sigmad,\nthus using the pre-set ratio sigma grid')
 
             return sigmad_input
 
@@ -863,7 +860,7 @@ def place_surface_density(sigmad_input, shape=None,
                 ' nor a 2d reference function.\nIt has to be a 3d grid that matches with the spatial grid in radmc3d'+\
                 '(in spherical coordinate) or a reference 2d array (refer to the example).'
             
-            print('the set up sigmad_input is a reference value,'+\
+            logger.info('the set up sigmad_input is a reference value,'+\
                   'interpolate will be made to generate the estimated sigmad_input at different spatial grid')
 
             # the reference ratio sigma is the one setup in the parameters.py
@@ -1013,9 +1010,9 @@ def problem_setup(mint):
     #
     # Write the stars.inp file
     #
-    print('writing stars.inp, ')
-    print('rstar: ', para.rstar / const.rs, ' rsolar')
-    print('mstar: ', para.mstar / const.ms, ' msolar')
+    logger.info('writing stars.inp, ')
+    logger.info('%s %s %s', 'rstar: ', para.rstar / const.rs, ' rsolar')
+    logger.info('%s %s %s', 'mstar: ', para.mstar / const.ms, ' msolar')
     # the position of the star is always set at the center
     pstar = np.array([0., 0., 0.])
     if para.fmodel_filename != '':
@@ -1272,7 +1269,7 @@ def extend_insphr(rc, thetac, phic, rhogas, Tgas):
     Tgas_sph_ext[10:-10, :] = Tgas[:, :, 0]
 
     # Ext rhogas
-    print('extending grid for rhogas')
+    logger.info('extending grid for rhogas')
     for i_t in range(len(thetac)):
         xdata = rr[:, i_t, 0]
         ydata = rhogas[:, i_t, 0]
@@ -1305,7 +1302,7 @@ def extend_insphr(rc, thetac, phic, rhogas, Tgas):
         rhogas_sph_ext[-10:, i_t] = yfit
 
     # Ext Tgas
-    print('extending grid for Tgas')
+    logger.info('extending grid for Tgas')
     for i_t in range(len(thetac)):
         xdata = rr[:, i_t, 0]
         ydata = Tgas[:, i_t, 0]
@@ -1430,7 +1427,7 @@ def sph2cyl(rc, thetac, phic, rhogas, Tgas,
     nr_dense = len(rc_dense)
     ntheta_dense = len(thetac_dense)
 
-    print('the DENSE grid: ', nr_dense, ntheta_dense)
+    logger.info('%s %s %s', 'the DENSE grid: ', nr_dense, ntheta_dense)
 
     #
     # linear interpolate to setup all the cells in spherical coordinate
@@ -1673,7 +1670,7 @@ def extend_insphr_dust(rc, thetac, phic, rhodust):
     # Set up the blanck array
     nr_dust_spec = int(rhodust.shape[3])
     rhodust_sph_ext = np.zeros([len(rc_ext_a), len(thetac), 1, nr_dust_spec])
-    print('the shape of rhodust_sph_ext %s'%(str(rhodust_sph_ext.shape)))
+    logger.info('the shape of rhodust_sph_ext %s'%(str(rhodust_sph_ext.shape)))
     
     # fill the middle part
     for i_dust in range(nr_dust_spec):
@@ -1811,7 +1808,7 @@ def sph2cyl_dust(rc, thetac, phic, rhodust,
     nr_dense = len(rc_dense)
     ntheta_dense = len(thetac_dense)
 
-    print('the DENSE grid: ', nr_dense, ntheta_dense)
+    logger.info('%s %s %s', 'the DENSE grid: ', nr_dense, ntheta_dense)
     
     #
     # New Grid for Sampling in the scipy griddata regridding
@@ -2075,7 +2072,7 @@ def calc_tau_new(dataT, rr_cyl, zr_cyl, rhodust_cyl, dust_spec_nr, wavelength=0.
                 ksca = 10. ** np.interp(np.log10(np.array(wav)), np.log10(opac.wav[0][::-1]),
                                         np.log10(opac.ksca[0][::-1]))
 
-        print('Opacity at ' + ("%.2f" % wav) + 'um : ', kabs + ksca)
+        logger.info('%s %s', 'Opacity at ' + ("%.2f" % wav) + 'um : ', kabs + ksca)
 
         kappa = kabs + ksca
 
@@ -2306,7 +2303,7 @@ def get_new_dust_temperature(mint, bool_clean_dusttemp_midplane=True, command='r
 
     except Exception as e:
         # Handle unexpected exceptions and provide informative error messages
-        print(f"Error in get_new_dust_temperature: {e}")
+        logger.error(f"Error in get_new_dust_temperature: {e}")
         return 0
 
 
@@ -2371,14 +2368,14 @@ def smooth_gas_temp(rc, thetac, Tg_init, nr_regridr=0.2, verbose=False):
     grid_zt[nanplaces] = grid_zt_nearest[nanplaces]
     
     if verbose:
-        print('for Tgas smoothing.')
-        print('checking the lowest layer at z -> 0')
-        print(rq_new[:, -1])
-        print(r_q[:, -1])
-        print('original T')
-        print(Tg_f_all[:, -1])
-        print('resampled T')
-        print(grid_zt[:, -1])
+        logger.info('for Tgas smoothing.')
+        logger.info('checking the lowest layer at z -> 0')
+        logger.info(rq_new[:, -1])
+        logger.info(r_q[:, -1])
+        logger.info('original T')
+        logger.info(Tg_f_all[:, -1])
+        logger.info('resampled T')
+        logger.info(grid_zt[:, -1])
     
     #
     # Regridding Back to the OLD Grid
@@ -2388,8 +2385,8 @@ def smooth_gas_temp(rc, thetac, Tg_init, nr_regridr=0.2, verbose=False):
                                     method='linear')
 
     if verbose:
-        print('smoothed T')
-        print(Tg_f_all[:, -1])
+        logger.info('smoothed T')
+        logger.info(Tg_f_all[:, -1])
         
     return Tg_f_all
 
@@ -2438,7 +2435,7 @@ def solve_gastemp(mint, dustdens, Tdust,
     
     if verbose:
         # print the current working dir
-        print(os.getcwd())
+        logger.info(os.getcwd())
     
     #
     # Read ndsd [call to fortran]
@@ -2456,12 +2453,12 @@ def solve_gastemp(mint, dustdens, Tdust,
     # Compute the gas temperature
     #
     if verbose:
-        print('aave:')
-        print(mint.a_ave)
+        logger.info('aave:')
+        logger.info(mint.a_ave)
         # print('ndsd:')
         # print(mint.ndsd)
-        print('size of Tdust: ', Tdust.shape)
-        print('size of Tgas (prepared)', Tgas.shape) 
+        logger.info('%s %s', 'size of Tdust: ', Tdust.shape)
+        logger.info('%s %s', 'size of Tgas (prepared)', Tgas.shape) 
     
     #
     # Compute the ndsd
@@ -2495,15 +2492,15 @@ def solve_gastemp(mint, dustdens, Tdust,
                     Tgas[i, j, 0] = scipy.optimize.bisect(func_Tgas, 2.7, Tdmax_here, args=(nrspec, Tdust[i, j, 0, :], ndsd_t))
                     
                 except:
-                    print(Tdmax_here)
-                    print(Tdust[i,j,0,:])
-                    print(ndsd_t)
+                    logger.info(Tdmax_here)
+                    logger.info(Tdust[i,j,0,:])
+                    logger.info(ndsd_t)
                     
             else:
                 Tgas[i, j, 0] = scipy.optimize.bisect(func_Tgas, 2.7, Tdmax_here, args=(nrspec, Tdust[i, j, 0, :], ndsd_t))
             
     if verbose:
-        print('solved the Tgas')
+        logger.info('solved the Tgas')
 
     #
     # Smooth the Tg
@@ -2515,7 +2512,7 @@ def solve_gastemp(mint, dustdens, Tdust,
         Tgas = Tgas_new.copy()
         
         if verbose:
-            print('smoothed Tgas')
+            logger.info('smoothed Tgas')
 
     """
     Modifications to the solved Tgas
@@ -2594,7 +2591,7 @@ def solve_gastemp(mint, dustdens, Tdust,
                     # Multiply by the smooth factor if index_zr[j] is True
                     Tgas[i, j, 0] *= smooth_factor[i]
 
-    """
+    r"""
     Add viscous heating to the Tgas computation
     
     Find Tgas the way you do now with the balance between heating and cooling by grains: let us call this Tgas_d for now.
@@ -2617,7 +2614,7 @@ def solve_gastemp(mint, dustdens, Tdust,
 
         Tgas = (Tgas_d ** 4 + Tgas_visc ** 4) ** (1 / 4)
 
-    print('DONE! setup Tgas')
+    logger.info('DONE! setup Tgas')
     
     if bool_output_gastemp:
         # write the gastemp file as the inp file
@@ -2681,7 +2678,7 @@ def get_new_dust_density(mint, bool_smoothing_Tgas=True,
     para = mint.parameters
 
     # print the current working dir
-    print(os.getcwd())
+    logger.info(os.getcwd())
 
     # 
     # Read dust_density.inp
@@ -2723,13 +2720,13 @@ def get_new_dust_density(mint, bool_smoothing_Tgas=True,
 
     # mstar = mstar
     Tdust[Tdust < 2.7] = 2.7
-    print('DONE! READ in dust thermal structure from previous iteration')
+    logger.info('DONE! READ in dust thermal structure from previous iteration')
     
     mass_dust = (np.sum(dustdens.rhodust, axis=3) * mint.vol).sum(0).sum(0).sum(0)
-    print('dust mass read in = %.3e'%(mass_dust * 2 / const.ms))
+    logger.info('dust mass read in = %.3e'%(mass_dust * 2 / const.ms))
     
     mass_gas = (rhogas * mint.vol).sum(0).sum(0).sum(0)
-    print('gas mass read in = %.3e'%(mass_gas * 2 / const.ms))
+    logger.info('gas mass read in = %.3e'%(mass_gas * 2 / const.ms))
     
     #
     # Compute the gas temperature
@@ -2738,7 +2735,7 @@ def get_new_dust_density(mint, bool_smoothing_Tgas=True,
                          bool_smoothing_Tgas=bool_smoothing_Tgas,
                          bool_temp_decouple=mint.bool_temp_decouple)
     
-    print('DONE! READ in all the previous iterations and setup Tgas')
+    logger.info('DONE! READ in all the previous iterations and setup Tgas')
 
     #
     # set the edge values to 1 moleculr / cm^3
@@ -2763,7 +2760,7 @@ def get_new_dust_density(mint, bool_smoothing_Tgas=True,
         rhogas_sph_setup = rhogas0.copy()
 
         rhogas_sph_setup[rhogas_sph_setup <= const.mu] = const.mu
-        print('Grid in Sphrical Coordinate: ', rhogas_sph_setup.shape)
+        logger.info('%s %s', 'Grid in Sphrical Coordinate: ', rhogas_sph_setup.shape)
 
         rc_cyl, zrc_cyl, qq_cyl, rhogas_cyl_setup, Tgas_cyl_old = \
             sph2cyl(rc, thetac, phic, rhogas_sph_setup, Tgas, nr_cyl=mint.nr_cyl_insitu, nz_cyl=mint.ntheta_cyl_insitu)
@@ -2830,7 +2827,7 @@ def get_new_dust_density(mint, bool_smoothing_Tgas=True,
         # rhogas_sphr_new_norm[rhogas_sphr_new_norm <= const.mu] = const.mu
         
         mass_gas = (rhogas_sphr_new_norm * mint.vol).sum(0).sum(0).sum(0)
-        print('gas mass after solving VHSE = %.3e'%(mass_gas * 2 / const.ms))
+        logger.info('gas mass after solving VHSE = %.3e'%(mass_gas * 2 / const.ms))
         
         """
         do not apply dust settling inside function
@@ -2857,7 +2854,7 @@ def get_new_dust_density(mint, bool_smoothing_Tgas=True,
                   the code below is just to make sure this function 
                   does not update rhodust
             """
-            print('dust and gas are de-coupled, here rhodust is not updated in VHSE solver')
+            logger.info('dust and gas are de-coupled, here rhodust is not updated in VHSE solver')
             
             # this is the rhodust for all sizes summed up
             # we keep the same ratio_g2d if we do not apply dust settling here
@@ -2874,12 +2871,12 @@ def get_new_dust_density(mint, bool_smoothing_Tgas=True,
             # scale again to get the correct mdiskd (if it is off)
             #
             mass = (rhodust_all_sphr_new_norm * mint.vol).sum(0).sum(0).sum(0)
-            print('dust mass after solving VHSE = %.3e' % (mass * 2 / const.ms))
+            logger.info('dust mass after solving VHSE = %.3e' % (mass * 2 / const.ms))
 
             rhodust_all_sphr_new_norm = rhodust_all_sphr_new_norm * (para.mdiskd / 2 / mass)
 
             mass_corr = (rhodust_all_sphr_new_norm * mint.vol).sum(0).sum(0).sum(0)
-            print('dust mass after re-normalization = %.3e' % (mass_corr * 2 / const.ms))
+            logger.info('dust mass after re-normalization = %.3e' % (mass_corr * 2 / const.ms))
             
             #
             # update the gas-to-dust mass ratio
@@ -2893,23 +2890,23 @@ def get_new_dust_density(mint, bool_smoothing_Tgas=True,
             mint.ratio_g2d = ratio_g2d_grid
             
             if verbose:
-                print('placing the new ratio_g2d_grid in vhse loop')
-                print('the new ratio_g2d_grid at top inner disk is')
-                print(ratio_g2d_grid[:10, 0, 0])
+                logger.info('placing the new ratio_g2d_grid in vhse loop')
+                logger.info('the new ratio_g2d_grid at top inner disk is')
+                logger.info(ratio_g2d_grid[:10, 0, 0])
                 
-                print('the new ratio_g2d_grid at midplane inner disk is')
-                print(ratio_g2d_grid[:10, -1, 0])
+                logger.info('the new ratio_g2d_grid at midplane inner disk is')
+                logger.info(ratio_g2d_grid[:10, -1, 0])
                 # print(ratio_g2d_grid)
                 
-                print('the new ratio_g2d_grid at the first radius is')
-                print(ratio_g2d_grid[0, -10:, 0])
+                logger.info('the new ratio_g2d_grid at the first radius is')
+                logger.info(ratio_g2d_grid[0, -10:, 0])
                 
         else:
             """
             if we do not include dust settling
             then gas and dust are well-mixed vertically
             """
-            print('dust and gas are well-mixed vertically')
+            logger.info('dust and gas are well-mixed vertically')
             
             # this is the rhodust for all sizes summed up
             rhodust_all_sphr_new_norm = rhogas_sphr_new_norm.copy() / mint.ratio_g2d
@@ -2925,12 +2922,12 @@ def get_new_dust_density(mint, bool_smoothing_Tgas=True,
             # scale again to get the correct mdiskd (if it is off)
             #
             mass = (rhodust_all_sphr_new_norm * mint.vol).sum(0).sum(0).sum(0)
-            print('dust mass after solving VHSE = %.3e' % (mass * 2 / const.ms))
+            logger.info('dust mass after solving VHSE = %.3e' % (mass * 2 / const.ms))
 
             rhodust_all_sphr_new_norm = rhodust_all_sphr_new_norm * (para.mdiskd / 2 / mass)
 
             mass_corr = (rhodust_all_sphr_new_norm * mint.vol).sum(0).sum(0).sum(0)
-            print('dust mass after re-normalization = %.3e' % (mass_corr * 2 / const.ms))
+            logger.info('dust mass after re-normalization = %.3e' % (mass_corr * 2 / const.ms))
 
         #
         # then get the correct gas density with the scaled dust disk
@@ -2940,12 +2937,12 @@ def get_new_dust_density(mint, bool_smoothing_Tgas=True,
         rhogas_sphr_new_norm[rhogas_sphr_new_norm <= const.mu] = const.mu
         
         mass_gas = (rhogas_sphr_new_norm * mint.vol).sum(0).sum(0).sum(0)
-        print('gas mass after solving VHSE and casted from the corrected dust mass = %.3e'%(mass_gas * 2 / const.ms))
+        logger.info('gas mass after solving VHSE and casted from the corrected dust mass = %.3e'%(mass_gas * 2 / const.ms))
         
         rhogas_sphr_new_norm = rhogas_sphr_new_norm  * (mint.mdiskg_setup / 2 / mass_gas)
         
         mass_gas_corr = (rhogas_sphr_new_norm * mint.vol).sum(0).sum(0).sum(0)
-        print('gas mass after re-normalization = %3e'%(mass_gas_corr * 2 / const.ms))
+        logger.info('gas mass after re-normalization = %3e'%(mass_gas_corr * 2 / const.ms))
         
         ############################################
         # 3.2). Renormalize by the surface density #
@@ -2996,18 +2993,18 @@ def get_new_dust_density(mint, bool_smoothing_Tgas=True,
     mint.ratio_g2d = ratio_g2d_grid
     
     if verbose:
-        print('the ratio g2d grid after this vhse iteration')
-        print('the new ratio_g2d_grid at top is')
-        print(ratio_g2d_grid[:10, 0, 0])
+        logger.info('the ratio g2d grid after this vhse iteration')
+        logger.info('the new ratio_g2d_grid at top is')
+        logger.info(ratio_g2d_grid[:10, 0, 0])
         
-        print('the new ratio_g2d_grid at midplane is')
-        print(ratio_g2d_grid[:10, -1, 0])
+        logger.info('the new ratio_g2d_grid at midplane is')
+        logger.info(ratio_g2d_grid[:10, -1, 0])
         
-        print('the new ratio_g2d_grid at the first radius is')
-        print(ratio_g2d_grid[0, -10:, 0])
+        logger.info('the new ratio_g2d_grid at the first radius is')
+        logger.info(ratio_g2d_grid[0, -10:, 0])
         
     # if verbose:
-    print('the gas-to-dust mass ratio is also updated, and the numbers are saved to mint.ratio_g2d and a local file xxx_ratio_g2d_grid.dat')
+    logger.info('the gas-to-dust mass ratio is also updated, and the numbers are saved to mint.ratio_g2d and a local file xxx_ratio_g2d_grid.dat')
     save_3dgrid_to_dat(ratio_g2d_grid, 'ratio_g2d_grid.new')
     
     # clean up the rhodust_a
@@ -3045,7 +3042,7 @@ def get_new_dust_density(mint, bool_smoothing_Tgas=True,
         data.tofile(f, sep='\n', format="%13.6e")
         f.write('\n')
 
-    print('Done with Current Iteration, the new gas_temperature.inp for the dust_density.inp and dust_density.new are written')
+    logger.info('Done with Current Iteration, the new gas_temperature.inp for the dust_density.inp and dust_density.new are written')
 
     return 1
 
@@ -3106,10 +3103,10 @@ def fill_nan_in_2d_array_inlog(array, method='1D', method_interpolate='linear', 
         array_filled[np.isnan(array)] = filled_values
     
     if verbose:
-        print("Original array:")
-        print(array)
-        print("\nArray with NaN values filled:")
-        print(array_filled)
+        logger.info("Original array:")
+        logger.info(array)
+        logger.info("\nArray with NaN values filled:")
+        logger.info(array_filled)
     
     return 10**array_filled
 
@@ -3171,7 +3168,7 @@ def set_dust_settling_cyl(mint, qq_cyl, visc_alpha, rr_cyl, zrr_cyl, rhogas_cyl_
         adust = mint.a_ave[i_dust] # Dust size in cm 
 
         if verbose:
-            print('solving the dust settling for dust #%i with size %.2e[cm]'%(i_dust, adust))
+            logger.info('solving the dust settling for dust #%i with size %.2e[cm]'%(i_dust, adust))
         
         rhogr = para.rhobulk # the bulk density of the grain
         # Define Stokes for this particle size
@@ -3304,7 +3301,7 @@ def set_dust_settling_cyl_vert_isothermal(mint, qq_cyl, visc_alpha, nrspec, rr_c
     
     for i_dust in range(nrspec):
     # for i_dust in [0, 1]:
-        print('calculate stokes number for species # %i' % i_dust)
+        logger.info('calculate stokes number for species # %i' % i_dust)
     
         #
         # 2. calculate the Stokes numbers
@@ -3437,7 +3434,7 @@ def set_dust_settling_cyl_vert_isothermal(mint, qq_cyl, visc_alpha, nrspec, rr_c
 
 def read_in_rhodust(file_name = 'rhodust_probset.inp'):
     # Open the file and read the header
-    print('read in %s'%(file_name))
+    logger.info('read in %s'%(file_name))
     with open(file_name, 'r') as f:
         # Read header lines
         format_number = int(f.readline().strip())  # Format number (e.g., 1)
@@ -3454,9 +3451,9 @@ def read_in_rhodust(file_name = 'rhodust_probset.inp'):
     rhodust = flattened_data.reshape((nr, ntheta, nphi, nrspec), order='F')
 
     # Optional: print the header info and shape of the resulting array
-    print("Format number:", format_number)
-    print("Dimensions: nr =", nr, ", ntheta =", ntheta, ", nphi =", nphi, ", nrspec =", nrspec)
-    print("Reshaped array shape:", rhodust.shape)
+    logger.info('%s %s', "Format number:", format_number)
+    logger.info('%s %s %s %s %s %s %s %s', "Dimensions: nr =", nr, ", ntheta =", ntheta, ", nphi =", nphi, ", nrspec =", nrspec)
+    logger.info('%s %s', "Reshaped array shape:", rhodust.shape)
     
     return rhodust
 
@@ -3482,8 +3479,8 @@ def set_dust_settling(mint, verbose=False):
 
     # print the current working dir
     if verbose:
-        print('the current working dir for set dust settling')
-        print(os.getcwd())
+        logger.info('the current working dir for set dust settling')
+        logger.info(os.getcwd())
 
     #
     # Read in the rhodust_probset
@@ -3527,8 +3524,8 @@ def set_dust_settling(mint, verbose=False):
     Tgas = Tgas[:, :, :, 0]
     Tdust = dustdens.dusttemp.copy()
     if verbose:
-        print('shape for Tgas: ', Tgas.shape)
-        print('shape for Tdust: ', Tdust.shape)
+        logger.info('%s %s', 'shape for Tgas: ', Tgas.shape)
+        logger.info('%s %s', 'shape for Tdust: ', Tdust.shape)
 
     # record the masses for each grain sizes
     mdust_orig_foreachsize = np.zeros(nrspec)
@@ -3537,13 +3534,13 @@ def set_dust_settling(mint, verbose=False):
     
     if verbose:
         mass_orig = (rhodust.sum(3) * mint.vol).sum(0).sum(0).sum(0)
-        print('input dust mass before dust settling = %.3e' % (2 * mass_orig / const.ms))
+        logger.info('input dust mass before dust settling = %.3e' % (2 * mass_orig / const.ms))
         
         rhogas_t = rhodust.sum(3) * mint.ratio_g2d
         rhogas_t[np.isnan(rhogas_t)] = 1e-199
         rhogas_t[rhogas_t <= const.mu] = const.mu
         mgas_orig = (rhogas_t * mint.vol).sum(0).sum(0).sum(0) * 2
-        print('input gas mass before dust settling = %.3e'%(mgas_orig/const.ms))
+        logger.info('input gas mass before dust settling = %.3e'%(mgas_orig/const.ms))
     
     #
     # 0. convert from sph to cyl coord
@@ -3596,7 +3593,7 @@ def set_dust_settling(mint, verbose=False):
     # check mass conservation
     mass_t = (rhodust_sphr_settled_norm.sum(3) * mint.vol).sum(0).sum(0).sum(0)
     if verbose:
-        print('dust mass after dust settling = %.3e' % (2 * mass_t / const.ms))
+        logger.info('dust mass after dust settling = %.3e' % (2 * mass_t / const.ms))
 
     #
     # scale again to get the correct mdiskd (if it is off)
@@ -3616,32 +3613,32 @@ def set_dust_settling(mint, verbose=False):
     
     mint.ratio_g2d = ratio_g2d_grid
     
-    print('the new ratio_g2d_grid at top inner disk is')
-    print(ratio_g2d_grid[:10, 0, 0])
+    logger.info('the new ratio_g2d_grid at top inner disk is')
+    logger.info(ratio_g2d_grid[:10, 0, 0])
     
-    print('the new ratio_g2d_grid at midplane inner disk is')
-    print(ratio_g2d_grid[:10, -1, 0])
+    logger.info('the new ratio_g2d_grid at midplane inner disk is')
+    logger.info(ratio_g2d_grid[:10, -1, 0])
     # print(ratio_g2d_grid)
     
     #
     # output
     #
     # if verbose:
-    print('the gas-to-dust mass ratio is also updated, and the numbers are saved to mint.ratio_g2d and a local file xxx_ratio_g2d_grid.dat')
+    logger.info('the gas-to-dust mass ratio is also updated, and the numbers are saved to mint.ratio_g2d and a local file xxx_ratio_g2d_grid.dat')
     save_3dgrid_to_dat(ratio_g2d_grid, 'ratio_g2d_grid.new')
     
     if verbose:
         mass_corr = (rhodust_sphr_settled_norm.sum(3) * mint.vol).sum(0).sum(0).sum(0)
-        print('dust mass after dust settling and re-normalization = %.3e' % (2 * mass_corr / const.ms))
+        logger.info('dust mass after dust settling and re-normalization = %.3e' % (2 * mass_corr / const.ms))
 
         rhogas_t = np.nansum(rhodust_sphr_settled_norm, axis=3) * mint.ratio_g2d
         rhogas_t[np.isnan(rhogas_t)] = 1e-199
         rhogas_t[rhogas_t <= const.mu] = const.mu
         mgas_out = (rhogas_t * mint.vol).sum(0).sum(0).sum(0) * 2
-        print('output gas mass after dust settling and re-normalization = %.3e'%(mgas_out/const.ms))
+        logger.info('output gas mass after dust settling and re-normalization = %.3e'%(mgas_out/const.ms))
         
-        print('the current working dir for adding dust rim')
-        print(os.getcwd())
+        logger.info('the current working dir for adding dust rim')
+        logger.info(os.getcwd())
     
     # save the rhonew for dust mass density
     # rhonew = rhodust_sphr_settled_norm_intphi.copy()
@@ -3666,7 +3663,7 @@ def set_dust_settling(mint, verbose=False):
             data.tofile(f, sep='\n', format="%13.6e")
             f.write('\n')
 
-    print('Done with dust settling, the new dust_density_settled.new are written')
+    logger.info('Done with dust settling, the new dust_density_settled.new are written')
     
     return 1
 
@@ -3690,8 +3687,8 @@ def add_dust_rim(mint, verbose=False):
 
     # print the current working dir
     if verbose:
-        print('the current working dir for set dust settling')
-        print(os.getcwd())
+        logger.info('the current working dir for set dust settling')
+        logger.info(os.getcwd())
     
     #
     # Read dust_density.inp
@@ -3729,8 +3726,8 @@ def add_dust_rim(mint, verbose=False):
     Tgas = Tgas[:, :, :, 0]
     Tdust = dustdens.dusttemp.copy()
     if verbose:
-        print('shape for Tgas: ', Tgas.shape)
-        print('shape for Tdust: ', Tdust.shape)
+        logger.info('%s %s', 'shape for Tgas: ', Tgas.shape)
+        logger.info('%s %s', 'shape for Tdust: ', Tdust.shape)
 
     """
     # record the masses for each grain sizes
@@ -3764,16 +3761,16 @@ def add_dust_rim(mint, verbose=False):
     
     if verbose:
         mdust_probset = (rhodust_all0 * mint.vol).sum(0).sum(0).sum(0) * 2
-        print('input dust mass as the problem setup = %.3e'%(mdust_probset / const.ms))
+        logger.info('input dust mass as the problem setup = %.3e'%(mdust_probset / const.ms))
         
         mdust_orig = (rhodust_all * mint.vol).sum(0).sum(0).sum(0) * 2
-        print('input dust mass before adding a rim = %.3e'%(mdust_orig / const.ms))
+        logger.info('input dust mass before adding a rim = %.3e'%(mdust_orig / const.ms))
         
         rhogas_t = rhodust_all * mint.ratio_g2d
         rhogas_t[np.isnan(rhogas_t)] = 1e-199
         rhogas_t[rhogas_t <= const.mu] = const.mu
         mgas_orig = (rhogas_t * mint.vol).sum(0).sum(0).sum(0) * 2
-        print('input gas mass before adding a rim = %.3e'%(mgas_orig/const.ms))
+        logger.info('input gas mass before adding a rim = %.3e'%(mgas_orig/const.ms))
     
     # calculate the hp
     hp = np.sqrt(const.kk / (const.mu*const.GG*para.mstar)) \
@@ -3827,36 +3824,36 @@ def add_dust_rim(mint, verbose=False):
     
     mint.ratio_g2d = ratio_g2d_grid
     
-    print('the new ratio_g2d_grid at top inner disk is')
-    print(ratio_g2d_grid[:10, 0, 0])
+    logger.info('the new ratio_g2d_grid at top inner disk is')
+    logger.info(ratio_g2d_grid[:10, 0, 0])
     
-    print('the new ratio_g2d_grid at midplane inner disk is')
-    print(ratio_g2d_grid[:10, -1, 0])
+    logger.info('the new ratio_g2d_grid at midplane inner disk is')
+    logger.info(ratio_g2d_grid[:10, -1, 0])
     # print(ratio_g2d_grid)
     
     #
     # output
     #
     # if verbose:
-    print('the gas-to-dust mass ratio is also updated, and the numbers are saved to mint.ratio_g2d and a local file xxx_ratio_g2d_grid.dat')
+    logger.info('the gas-to-dust mass ratio is also updated, and the numbers are saved to mint.ratio_g2d and a local file xxx_ratio_g2d_grid.dat')
     save_3dgrid_to_dat(ratio_g2d_grid, 'ratio_g2d_grid.new')
     
     if verbose:
         # test the total mass to see whether the mass is conservative to what it should be set upackage_position
         # mdust_out = (rhodust_addwall_nonorm * mint.vol).sum(0).sum(0).sum(0) * 2
         mdust_out_normed = (np.nansum(rhodust_addwall, axis=3) * mint.vol).sum(0).sum(0).sum(0) * 2
-        print('dust mass before adding rim = %.2e [ms]'%(mdust_orig/const.ms))
+        logger.info('dust mass before adding rim = %.2e [ms]'%(mdust_orig/const.ms))
         # print('dust mass after adding rim = %.2e [ms]'%(mdust_out/const.ms))
-        print('dust mass after adding rim = %.2e [ms]'%(mdust_out_normed/const.ms))
+        logger.info('dust mass after adding rim = %.2e [ms]'%(mdust_out_normed/const.ms))
         
         rhogas_t = np.nansum(rhodust_addwall, axis=3) * mint.ratio_g2d
         rhogas_t[np.isnan(rhogas_t)] = 1e-199
         rhogas_t[rhogas_t <= const.mu] = const.mu
         mgas_out = (rhogas_t * mint.vol).sum(0).sum(0).sum(0) * 2
-        print('output gas mass after adding a rim = %.3e'%(mgas_out/const.ms))
+        logger.info('output gas mass after adding a rim = %.3e'%(mgas_out/const.ms))
         
-        print('the current working dir for adding dust rim')
-        print(os.getcwd())
+        logger.info('the current working dir for adding dust rim')
+        logger.info(os.getcwd())
     
     rhodust_a = rhodust_addwall.copy()
     rhodust_a = clean_rhodust_array(mint, rhodust_a)
@@ -3871,7 +3868,7 @@ def add_dust_rim(mint, verbose=False):
             f.write('\n')
 
     # if verbose:
-    print('Done with adding dust rim, the new dust_add_rim.new are written')
+    logger.info('Done with adding dust rim, the new dust_add_rim.new are written')
     
     return 1
     
@@ -3922,7 +3919,7 @@ def chemistry_setup(mint, save_name, bool_same_rc_as_radmc3d=False):
     
     ratio_g2d_grid_file = 'ratio_g2d_grid.dat'
     if os.path.exists(ratio_g2d_grid_file):
-        print('read in the reference ratio_g2d_grid from %s'%(ratio_g2d_grid_file))
+        logger.info('read in the reference ratio_g2d_grid from %s'%(ratio_g2d_grid_file))
         ratio_g2d_grid_readin = load_3dgrid_from_dat(ratio_g2d_grid_file)
         ratio_g2d_grid = ratio_g2d_grid_readin
         ratio_g2d_grid[ratio_g2d_grid == np.inf] = np.nan
@@ -4022,7 +4019,7 @@ def chemistry_setup(mint, save_name, bool_same_rc_as_radmc3d=False):
     Now it is properly working for constant g2d, but 
     be cautious when you want to set a g2d as a function of r (cylindrical-r) or R (spherical-R).
     """
-    print('Grid in Cylindrical Coordinate: ', rhogas_cyl_old.shape, rc_cyl.shape, zrc_cyl.shape, rhodust_cyl_old.shape)
+    logger.info('%s %s %s %s %s', 'Grid in Cylindrical Coordinate: ', rhogas_cyl_old.shape, rc_cyl.shape, zrc_cyl.shape, rhodust_cyl_old.shape)
 
     #############################################
     # Compute tau in the cylindrical coordinate #
@@ -4150,11 +4147,11 @@ def chemistry_setup(mint, save_name, bool_same_rc_as_radmc3d=False):
     # X_13CO = ratio_ng2CO * conv_factor_13co
     # X_C18O = ratio_ng2CO * conv_factor_c18o
 
-    print('Chemistry File To be Saved at: ', save_name)
-    print('Grid for LIME and Chemistry: (nr, nz) = ', nr_cyl, nz_cyl)
+    logger.info('%s %s', 'Chemistry File To be Saved at: ', save_name)
+    logger.info('%s %s %s', 'Grid for LIME and Chemistry: (nr, nz) = ', nr_cyl, nz_cyl)
     
     save_file = 'COinitgrid-' + save_name + '-cyl.dat'
-    print('The Saving Name: ', save_file)
+    logger.info('%s %s', 'The Saving Name: ', save_file)
 
     with open(save_file, 'w+') as f:
         f.write('ROW NUMBER=' + str(int(row_numb)) + ' (cgs units)\n')
@@ -4296,7 +4293,7 @@ def copy_files_with_extension(source_dir, destination_dir, extension, verbose=Fa
             destination_file = os.path.join(destination_dir, filename)
             shutil.copyfile(source_file, destination_file)
             if verbose:
-                print(f"Copied: {source_file} -> {destination_file}")
+                logger.info(f"Copied: {source_file} -> {destination_file}")
 
 
 def savemodel(mint, save_dir, model_dir='.'):
@@ -4323,7 +4320,7 @@ def savemodel(mint, save_dir, model_dir='.'):
 
     source_dir = model_dir
     destination_dir = save_dir
-    print('saving the model from \n%s\nto %s' % (source_dir, destination_dir))
+    logger.info('saving the model from \n%s\nto %s' % (source_dir, destination_dir))
     # Iterate over the files and copy them to the destination directory
     for extension in extension_list:
         copy_files_with_extension(source_dir, destination_dir, extension)
@@ -4358,7 +4355,7 @@ def savemodel(mint, save_dir, model_dir='.'):
         # Copy folder
         shutil.copytree(src, dst)
 
-        print(f"Copied {src} to {dst}")
+        logger.info(f"Copied {src} to {dst}")
     
     return 1
 
@@ -4377,7 +4374,7 @@ def write_chem_input(mint, chem_code_dir, G0Hab_set=0.0):
 
     #  chemical_save_dir = para.chemical_save_dir
     save_name = para.chemical_save_name
-    print('the model named as \n%s' % (save_name))
+    logger.info('the model named as \n%s' % (save_name))
     read_initgrid_file = 'COinitgrid-' + save_name + '-cyl.dat'
 
     # read in the grid info
@@ -4538,9 +4535,9 @@ def write_chem_input(mint, chem_code_dir, G0Hab_set=0.0):
     source_dir = os.path.join(chem_code_dir, 'data', 'chem')
     destination_dir = os.path.join(mint.file_dir, 'chemistry', 'data', 'chem')
 
-    print("Checking paths:")
-    print("SOURCE:     ", source_dir)
-    print("DESTINATION:", destination_dir)
+    logger.info("Checking paths:")
+    logger.info('%s %s', "SOURCE:     ", source_dir)
+    logger.info('%s %s', "DESTINATION:", destination_dir)
 
     # Make sure the source exists
     if not os.path.exists(source_dir):
@@ -4551,21 +4548,21 @@ def write_chem_input(mint, chem_code_dir, G0Hab_set=0.0):
 
     # If destination exists, delete it (clean copy)
     if os.path.exists(destination_dir):
-        print("Removing existing destination folder...")
+        logger.info("Removing existing destination folder...")
         shutil.rmtree(destination_dir)
 
     # Copy folder
-    print("Copying folder...")
+    logger.info("Copying folder...")
     shutil.copytree(source_dir, destination_dir)
-    print(f"Copied chemistry input folder from:\n  {source_dir}\nto:\n  {destination_dir}")
+    logger.info(f"Copied chemistry input folder from:\n  {source_dir}\nto:\n  {destination_dir}")
 
     # Confirm contents
-    print("Contents of copied folder:")
+    logger.info("Contents of copied folder:")
     for root, dirs, files in os.walk(destination_dir):
         for name in files:
-            print(os.path.join(root, name))
+            logger.info(os.path.join(root, name))
     
-    print(f"Copied chemistry input folder from:\n  {source_dir}\nto:\n  {destination_dir}")
+    logger.info(f"Copied chemistry input folder from:\n  {source_dir}\nto:\n  {destination_dir}")
     
     return 1
 
@@ -4586,7 +4583,7 @@ def write_chem_output(mint, chem_code_exe_dir, chem_network_name='reducedRGH22',
     write_dir = mint.file_dir
     save_name = para.chemical_save_name
 
-    print('saving the model of %s to\n%s' % (save_name, write_dir))
+    logger.info('saving the model of %s to\n%s' % (save_name, write_dir))
 
     # read in the grid info
     file_COinitgrid = os.path.join(write_dir, 'COinitgrid-' + save_name + '-cyl.dat')
@@ -4595,7 +4592,7 @@ def write_chem_output(mint, chem_code_exe_dir, chem_network_name='reducedRGH22',
         nr = int(lines[1][3:-1])
         nz = int(lines[2][3:-1])
 
-    print('load initgrid ' + file_COinitgrid)
+    logger.info('load initgrid ' + file_COinitgrid)
 
     # setup the grid for output
     f = np.loadtxt(file_COinitgrid, skiprows=4, delimiter=',')
@@ -4607,10 +4604,10 @@ def write_chem_output(mint, chem_code_exe_dir, chem_network_name='reducedRGH22',
     abc18o = np.zeros(nr * nz)
     abc18o[:] = -99
 
-    print(ndisk.shape)
-    print(abh2.shape)
+    logger.info(ndisk.shape)
+    logger.info(abh2.shape)
 
-    print('Reading/saving the files from %s'%(chem_code_exe_dir))
+    logger.info('Reading/saving the files from %s'%(chem_code_exe_dir))
     
     outab_h2 = os.path.join(chem_code_exe_dir, 'out', 'ab', 'H2.txt')
     #  f = np.loadtxt('out/ab/H2.txt',skiprows=1)
@@ -4621,8 +4618,8 @@ def write_chem_output(mint, chem_code_exe_dir, chem_network_name='reducedRGH22',
     f = np.loadtxt(outab_c18o, skiprows=1)
     abc18otmp = f[:, 2]
 
-    print(abh2tmp.shape)
-    print(abh2[ndisk > 1.0].shape)
+    logger.info(abh2tmp.shape)
+    logger.info(abh2[ndisk > 1.0].shape)
 
     abh2[ndisk > 1.0] = abh2tmp
     abc18o[ndisk > 1.0] = abc18otmp
@@ -4635,7 +4632,7 @@ def write_chem_output(mint, chem_code_exe_dir, chem_network_name='reducedRGH22',
                 f.write('%13.5e %13.5e %13.5e %13.5e\n' % (rdisk[k], zdisk[k], abh2[k], abc18o[k]))
                 k += 1
 
-    print('Done, saving file to %s' % (file_COendgrid))
+    logger.info('Done, saving file to %s' % (file_COendgrid))
      
     if bool_save_allab:
         # save all the ab files from the chemistry output to the main data/chemistry/ab
@@ -4647,7 +4644,7 @@ def write_chem_output(mint, chem_code_exe_dir, chem_network_name='reducedRGH22',
         
         # make (sure exist) of the dir requested is there; if not, make them
         os.makedirs(destination_dir, exist_ok=True)
-        print(f"Directory ready: {destination_dir}")
+        logger.info(f"Directory ready: {destination_dir}")
         
         # Get a list of all files in the source directory
         files = os.listdir(source_dir)
@@ -4676,7 +4673,7 @@ def get_chemistry_paths(chem_code_name_or_path):
     # A: Check if it's a full path provided by the user
     if os.path.isdir(chem_code_name_or_path):
         chem_dir = chem_code_name_or_path
-        print(f"Using custom chemistry path: {chem_dir}")
+        logger.info(f"Using custom chemistry path: {chem_dir}")
         
     # B: Check if it's a named internal template (e.g. 'reducedRGH22')
     # Look in src/diskmint/data/chem/
@@ -4684,7 +4681,7 @@ def get_chemistry_paths(chem_code_name_or_path):
         internal_path = os.path.join(current_pkg_dir, 'data', 'chem', chem_code_name_or_path)
         if os.path.isdir(internal_path):
             chem_dir = internal_path
-            print(f"Using internal chemistry template: {chem_code_name_or_path}")
+            logger.info(f"Using internal chemistry template: {chem_code_name_or_path}")
         else:
             raise FileNotFoundError(f"Chemistry setup '{chem_code_name_or_path}' not found.\n"
                                     f"Checked: {chem_code_name_or_path} (custom) AND {internal_path} (internal)")
@@ -4718,9 +4715,9 @@ def get_chemistry_paths(chem_code_name_or_path):
     bin_extract = find_binary('disk_extract')
 
     if not bin_main or not bin_extract:
-        print("[DiskMINT Error] Could not find Fortran binaries 'disk_main' or 'disk_extract'.")
-        print("Please ensure they are compiled and added to your PATH.")
-        print("Example: export PATH=$PATH:/path/to/diskmint/chemistry/bin")
+        logger.error("[DiskMINT Error] Could not find Fortran binaries 'disk_main' or 'disk_extract'.")
+        logger.info("Please ensure they are compiled and added to your PATH.")
+        logger.info("Example: export PATH=$PATH:/path/to/diskmint/chemistry/bin")
         raise FileNotFoundError("Missing Fortran Binaries")
 
     return chem_dir, bin_main, bin_extract
@@ -4746,7 +4743,7 @@ def runchemistry(mint, chem_code_dir, G0Hab_set=0.0, bool_save_allab=False, verb
     current_dir = os.getcwd() # os.path.dirname(os.path.abspath(__file__))
 
     if verbose:
-        print('changed to radmc3d data directory:\n' + current_dir)
+        logger.info('changed to radmc3d data directory:\n' + current_dir)
     
     # data_dir = mint.file_dir # os.path.join(target_dir, 'data')
     # chem_code_dir = os.path.join(package_position, 'chemistry', 'reducedRGH22')
@@ -4770,8 +4767,8 @@ def runchemistry(mint, chem_code_dir, G0Hab_set=0.0, bool_save_allab=False, verb
         # Fallback if the folder structure is slightly shallower
         source_dir = real_chem_dir 
         
-    print(f"Reading chemistry input files from: {source_dir}")
-    print(f"Using binaries: {bin_main}, {bin_extract}")
+    logger.info(f"Reading chemistry input files from: {source_dir}")
+    logger.info(f"Using binaries: {bin_main}, {bin_extract}")
 
     # fortran_executable_disk_main = bin_main
     # fortran_executable_disk_extract = bin_extract
@@ -4788,28 +4785,28 @@ def runchemistry(mint, chem_code_dir, G0Hab_set=0.0, bool_save_allab=False, verb
     # Print initial directory info again to make sure
     current_dir = os.getcwd()
     if verbose:
-        print('Original script directory:\n' + current_dir)
+        logger.info('Original script directory:\n' + current_dir)
 
     # Change to chemistry working directory
     if verbose:
-        print('Changing working directory to the chemical network dir:')
-        print('This dir should be X/chemistry/')
-        print(chem_code_exe_dir)
+        logger.info('Changing working directory to the chemical network dir:')
+        logger.info('This dir should be X/chemistry/')
+        logger.info(chem_code_exe_dir)
     os.chdir(chem_code_exe_dir)
 
     current_dir = os.getcwd()
     if verbose:
-        print('Current working directory (after change):\n' + current_dir)
+        logger.info('Current working directory (after change):\n' + current_dir)
 
     # Timing the run
     if verbose:
         time0 = time.time()
-        print('--------------------')
-        print(f'Solving Chemistry')
-        print(f'START at {time0:.2f} [s]')
-        print('Wall time:', time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())) 
-        print(f'Elapsed = {time0 / 3600.0:.2f} HOURS')
-        print('--------------------')
+        logger.info('--------------------')
+        logger.info(f'Solving Chemistry')
+        logger.info(f'START at {time0:.2f} [s]')
+        logger.info('%s %s', 'Wall time:', time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())) 
+        logger.info(f'Elapsed = {time0 / 3600.0:.2f} HOURS')
+        logger.info('--------------------')
 
     # Run Fortran chemistry code
     # subprocess.run([fortran_executable_disk_main])
@@ -4820,11 +4817,11 @@ def runchemistry(mint, chem_code_dir, G0Hab_set=0.0, bool_save_allab=False, verb
     # Output timing info
     if verbose:
         time_elapsed = time.time() - time0
-        print('--------------------')
-        print(f'END after {time_elapsed:.2f} [s]')
-        print('Wall time:', time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())) 
-        print(f'Cost = {time_elapsed / 3600.0:.2f} HOURS')
-        print('--------------------')
+        logger.info('--------------------')
+        logger.info(f'END after {time_elapsed:.2f} [s]')
+        logger.info('%s %s', 'Wall time:', time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())) 
+        logger.info(f'Cost = {time_elapsed / 3600.0:.2f} HOURS')
+        logger.info('--------------------')
 
     # Write chemical network output
     write_chem_output(mint, chem_code_exe_dir, chem_network_name=os.path.basename(chem_code_dir), bool_save_allab=bool_save_allab)
@@ -4832,8 +4829,8 @@ def runchemistry(mint, chem_code_dir, G0Hab_set=0.0, bool_save_allab=False, verb
     # Return to original working directory
     os.chdir(radmc_data_dir)
     if verbose:
-        print('Returned to original working directory:\n' + os.getcwd())
+        logger.info('Returned to original working directory:\n' + os.getcwd())
 
-        print('Done! Chemical network finished. Use LIME or RADMC-3D for radiative transfer.')
+        logger.info('Done! Chemical network finished. Use LIME or RADMC-3D for radiative transfer.')
 
     return 1

@@ -3,25 +3,25 @@
 # author: Dingshan Deng @ University of Arizona
 # contact: dingshandeng@arizona.edu
 # created: 04/14/2025
-# new version updated: 04/14/2025
-# DiskMINT v1.5.0
+# Part of DiskMINT; the package version is set in pyproject.toml
+# (available as diskmint.__version__).
 
 
-"""
-Many of the following functions 
-are based on the radmc3dPy v2.0.0 
-by Attila Juhasz, 
-maintained by Cornelis Dullemond
+"""RADMC-3D grid and data readers/writers (``radmc3dGrid``, ``radmc3dData``).
 
-manully took out the radmc3dOctree support below
+Based on radmc3dPy v2.0.0 by Attila Juhasz, maintained by Cornelis Dullemond,
+with the octree support removed.
 """
 
+import logging
 import os
 
 import numpy as np
 
 from . import constants as const
 from . import dustopac
+
+logger = logging.getLogger(__name__)
 
 
 class radmc3dGrid(object):
@@ -179,7 +179,7 @@ class radmc3dGrid(object):
             if fname == '':
                 fname = 'wavelength_micron.inp'
 
-            print('Writing ' + fname)
+            logger.info('Writing ' + fname)
             with open(fname, 'w') as wfile:
                 wfile.write('%d\n' % self.nwav)
                 for ilam in range(self.nwav):
@@ -190,7 +190,7 @@ class radmc3dGrid(object):
 
             with open(fname, 'w') as wfile:
 
-                print('Writing ' + fname)
+                logger.info('Writing ' + fname)
                 wfile.write("%d\n" % self.nfreq)
                 wfile.write(" \n")
                 #
@@ -245,7 +245,7 @@ class radmc3dGrid(object):
                 if 'xbound' in ppar:
                     xbound = ppar['xbound']
                 else:
-                    print(' No boundary for the first dimension is given, first dimension is deactivated.')
+                    logger.info(' No boundary for the first dimension is given, first dimension is deactivated.')
                     self.act_dim[0] = 0
             if not nxi:
                 if 'nx' in ppar:
@@ -261,7 +261,7 @@ class radmc3dGrid(object):
                 if 'ybound' in ppar:
                     ybound = ppar['ybound']
                 else:
-                    print(' No boundary for the second dimension is given, second dimension is deactivated.')
+                    logger.info(' No boundary for the second dimension is given, second dimension is deactivated.')
                     self.act_dim[1] = 0
             if not nyi:
                 if 'ny' in ppar:
@@ -281,7 +281,7 @@ class radmc3dGrid(object):
                 if 'zbound' in ppar:
                     zbound = ppar['zbound']
                 else:
-                    print(' No boundary for the third dimension is given, third dimension is deactivated.')
+                    logger.info(' No boundary for the third dimension is given, third dimension is deactivated.')
                     self.act_dim[2] = 0
             if not nzi:
                 if 'nz' in ppar:
@@ -433,11 +433,11 @@ class radmc3dGrid(object):
                                  + 'Without the boundaries the grid cannot be generated')
 
             if ybound is None:
-                print('Unknown ybound. Setting the spherical co-lattitude grid to [0, pi]')
+                logger.info('Unknown ybound. Setting the spherical co-lattitude grid to [0, pi]')
                 ybound = [0.0, np.pi]
 
             if zbound is None:
-                print('Unknown zbound. Setting the spherical azimuth angle grid to [0, 2*pi]')
+                logger.info('Unknown zbound. Setting the spherical azimuth angle grid to [0, 2*pi]')
                 zbound = [0.0, 2.0 * np.pi]
 
             if nxi is None:
@@ -641,7 +641,7 @@ class radmc3dGrid(object):
             if fname == '':
                 fname = 'amr_grid.inp'
 
-            print('Writing ' + fname)
+            logger.info('Writing ' + fname)
             with open(fname, 'w') as wfile:
                 # Format number
                 wfile.write('%d\n' % 1)
@@ -678,7 +678,7 @@ class radmc3dGrid(object):
             fname = 'radius.inp'
             with open(fname, 'w') as wfile:
 
-                print('Writing ' + fname)
+                logger.info('Writing ' + fname)
                 x = np.sqrt(self.xi[1:] * self.xi[:-1])
                 wfile.write("%d\n" % self.nx)
                 wfile.write(" \n")
@@ -687,7 +687,7 @@ class radmc3dGrid(object):
 
             fname = 'theta.inp'
             with open(fname, 'w') as wfile:
-                print('Writing ' + fname)
+                logger.info('Writing ' + fname)
                 wfile.write("%d 1\n" % (self.ny / 2))
                 wfile.write(" \n")
                 for i in range(int(self.ny / 2)):
@@ -714,7 +714,7 @@ class radmc3dGrid(object):
             #
             # Read the frequency grid
             #
-            print('Reading ' + fname)
+            logger.info('Reading ' + fname)
             data = np.fromfile(fname, count=-1, sep=" ", dtype=np.float64)
             self.nfreq = np.int_(data[0])
             self.nwav = self.nfreq
@@ -727,7 +727,7 @@ class radmc3dGrid(object):
             if fname is None:
                 fname = 'frequency.inp'
 
-            print('Reading '+fname)
+            logger.info('Reading '+fname)
             data = np.fromfile(fname, count=-1, sep=" ", dtype=np.float64)
             self.nfreq = np.int_(data[0])
             self.nwav = self.nwav
@@ -758,7 +758,7 @@ class radmc3dGrid(object):
                 # Read the spatial grid
                 #
 
-            print('Reading '+fname)
+            logger.info('Reading '+fname)
             data = np.fromfile(fname, count=-1, sep=" ", dtype=np.float64)
             hdr = np.array(data[:10], dtype=np.int_)
             data = data[10:]
@@ -1066,7 +1066,7 @@ class radmc3dData(object):
                 hits    += 1
                 filename = fname
         if hits>1:
-            print('Warning: Multiple files basename '+basename+' found. Taking '+filename)
+            logger.warning('Warning: Multiple files basename '+basename+' found. Taking '+filename)
         return filename
         
     def _scalarfieldWriter(self, data=None, fname='', binary=True):
@@ -1191,7 +1191,7 @@ class radmc3dData(object):
                     hdr = np.fromfile(rfile, count=4, dtype=np.int64)
                 if octree:
                     if hdr[2] != self.grid.nLeaf:
-                        print(hdr[1], self.grid.nLeaf)
+                        logger.info('%s %s', hdr[1], self.grid.nLeaf)
                         msg = ('Number of cells in ' + fname + ' is different from that in amr_grid.inp'
                                + ' nr cells in ' + fname + ' : ' + ("%d" % hdr[2]) + '\n '
                                + ' nr of cells in amr_grid.inp : ' + ("%d" % self.grid.nLeaf))
@@ -1493,7 +1493,7 @@ class radmc3dData(object):
                 else:
                     ksca = np.array(kabs) * 0.
 
-                print('Opacity at ' + ("%.2f" % wav) + 'um : ', kabs + ksca)
+                logger.info('%s %s', 'Opacity at ' + ("%.2f" % wav) + 'um : ', kabs + ksca)
                 dum = self.getTauOneDust(i, axis=axis, kappa=kabs + ksca)
             else:
                 dum = self.getTauOneDust(i, axis=axis, kappa=kappa[i])
@@ -1528,7 +1528,7 @@ class radmc3dData(object):
             if fname is None:
                 fname = self._findDataFile('dust_density')
             if os.path.isfile(fname):
-                print('Reading '+fname)
+                logger.info('Reading '+fname)
                 self.rhodust = self._scalarfieldReader(fname=fname, ndim=4)
         #
         # Read the output of the previous 2d version of the code
@@ -1536,7 +1536,7 @@ class radmc3dData(object):
         else:
             fname = 'dustdens.inp'
             if os.path.isfile(fname):
-                print('Reading '+fname)
+                logger.info('Reading '+fname)
                 data = np.fromfile(fname, count=-1, sep=" ", dtype=np.float64)
                 # 4 element header: Nr of dust species, nr, ntheta, ?
                 hdr = np.array(data[:4], dtype=np.int64)
@@ -1568,12 +1568,12 @@ class radmc3dData(object):
             if fname is None:
                 fname = self._findDataFile('dust_temperature')
             if os.path.isfile(fname):
-                print('Reading '+fname)
+                logger.info('Reading '+fname)
                 self.dusttemp = self._scalarfieldReader(fname=fname, ndim=4)
         else:
             fname = 'dusttemp_final.dat'
             if os.path.isfile(fname):
-                print('Reading '+fname)
+                logger.info('Reading '+fname)
 
                 data = np.fromfile(fname, count=-1, sep=" ", dtype=np.float64)
                 # 4 element header: Nr of dust species, nr, ntheta, ?
@@ -1608,7 +1608,7 @@ class radmc3dData(object):
         if os.path.isfile(fname):
             binary = self._isBinary(fname)
             if binary:
-                print('Reading '+fname)
+                logger.info('Reading '+fname)
                 # If we have an octree grid
                 with open(fname, 'r') as rfile:
                     hdr = np.fromfile(rfile, count=3, dtype=np.int64)
@@ -1630,7 +1630,7 @@ class radmc3dData(object):
                     self.gasvel = np.reshape(self.gasvel, [self.grid.nz, self.grid.ny, self.grid.nx, 3])
                     self.gasvel = np.swapaxes(self.gasvel, 0, 2)
             else:
-                print('Reading ' + fname)
+                logger.info('Reading ' + fname)
                 with open(fname, 'r') as rfile:
                     # Two element header 1 - iformat, 2 - Nr of cells
                     hdr = np.fromfile(rfile, count=2, sep=" ", dtype=np.float64)
@@ -1671,7 +1671,7 @@ class radmc3dData(object):
         if fname is None:
             fname = self._findDataFile('microturbulence')
         if os.path.isfile(fname):
-            print('Reading microturbulence')
+            logger.info('Reading microturbulence')
             self.vturb = self._scalarfieldReader(fname=fname, ndim=3)
             if octree:
                 self.vturb = np.squeeze(self.vturb)
@@ -1697,7 +1697,7 @@ class radmc3dData(object):
         if fname is None:
             fname = self._findDataFile('numberdens_' + ispec)
         if os.path.isfile(fname):
-            print('Reading gas density (' + fname + ')')
+            logger.info('Reading gas density (' + fname + ')')
             self.ndens_mol = self._scalarfieldReader(fname=fname, ndim=3)
             if octree:
                 self.ndens_mol = np.squeeze(self.ndens_mol)
@@ -1719,7 +1719,7 @@ class radmc3dData(object):
         if fname is None:
             fname = self._findDataFile('gas_temperature')
         if os.path.isfile(fname):
-            print('Reading gas temperature')
+            logger.info('Reading gas temperature')
             self.gastemp = self._scalarfieldReader(fname=fname, ndim=3)
             if octree:
                 self.gastemp = np.squeeze(self.gastemp)
@@ -1751,7 +1751,7 @@ class radmc3dData(object):
                 else:
                     fname = 'dust_density.inp'
 
-            print('Writing ' + fname)
+            logger.info('Writing ' + fname)
 
             if octree:
                 self._scalarfieldWriter(data=self.grid.convArrTree2Leaf(self.rhodust), fname=fname, binary=binary)
@@ -1801,7 +1801,7 @@ class radmc3dData(object):
             else:
                 fname = 'dust_temperature.dat'
 
-        print('Writing ' + fname)
+        logger.info('Writing ' + fname)
         if octree:
             self._scalarfieldWriter(data=self.grid.convArrTree2Leaf(self.dusttemp), fname=fname, binary=binary)
         else:
@@ -1838,7 +1838,7 @@ class radmc3dData(object):
             else:
                 fname = 'numberdens_' + ispec + '.inp'
 
-        print('Writing ' + fname)
+        logger.info('Writing ' + fname)
         if octree:
             self._scalarfieldWriter(data=self.grid.convArrTree2Leaf(self.ndens_mol), fname=fname, binary=binary)
         else:
@@ -1865,7 +1865,7 @@ class radmc3dData(object):
             else:
                 fname = 'gas_temperature.inp'
 
-        print('Writing ' + fname)
+        logger.info('Writing ' + fname)
 
         if octree:
             self._scalarfieldWriter(data=self.grid.convArrTree2Leaf(self.gastemp), fname=fname, binary=binary)
@@ -1890,7 +1890,7 @@ class radmc3dData(object):
             if fname == '':
                 fname = 'gas_velocity.binp'
 
-            print('Writing ' + fname)
+            logger.info('Writing ' + fname)
             with open(fname, 'w') as wfile:
 
                 if octree:
@@ -1922,7 +1922,7 @@ class radmc3dData(object):
             if fname == '':
                 fname = 'gas_velocity.inp'
 
-            print('Writing ' + fname)
+            logger.info('Writing ' + fname)
 
             # If we have an octree grid
             if octree:
@@ -1935,7 +1935,7 @@ class radmc3dData(object):
                     try:
                         np.savetxt(fname, self.gasvel, fmt="%.9e %.9e %.9e", header=hdr, comments='')
                     except Exception as e:
-                        print(e)
+                        logger.info(e)
                 else:
                     hdr = '1\n'
                     hdr += ("%d\n" % self.grid.nLeaf)
@@ -1943,7 +1943,7 @@ class radmc3dData(object):
                     try:
                         np.savetxt(fname, dummy, fmt="%.9e %.9e %.9e", header=hdr, comments='')
                     except Exception as e:
-                        print(e)
+                        logger.info(e)
 
             else:
                 # hdr = "1\n"
@@ -1981,7 +1981,7 @@ class radmc3dData(object):
             else:
                 fname = 'microturbulence.inp'
 
-        print('Writing ' + fname)
+        logger.info('Writing ' + fname)
 
         if octree:
             self._scalarfieldWriter(data=self.grid.convArrTree2Leaf(self.vturb), fname=fname, binary=binary)
@@ -2083,7 +2083,7 @@ def readData(ddens=False, dtemp=False, gdens=False, gtemp=False, gvel=False, isp
     -------
     Returns an instance of the radmc3dData class 
     """
-    if binary is not None: print('Note: keyword binary is depricated (binary file format is now automatically recognized)')
+    if binary is not None: logger.info('Note: keyword binary is depricated (binary file format is now automatically recognized)')
     if grid is not None:
         res = radmc3dData(grid=grid)
     else:

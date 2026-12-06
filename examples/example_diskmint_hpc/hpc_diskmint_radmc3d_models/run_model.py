@@ -135,7 +135,7 @@ def main():
     os.chdir(data_dir)
     
     # Copy input files
-    chem_code_dir = os.path.join(package_position, 'chemistry', 'reducedRGH22')
+    chem_code_dir = 'reducedRGH22'  # network shipped with DiskMINT (src/diskmint/data/chem)
     files_input_list = [
         para.fmodel_filename,
         f"dustkappa_{para.dustopacname_1}_*",

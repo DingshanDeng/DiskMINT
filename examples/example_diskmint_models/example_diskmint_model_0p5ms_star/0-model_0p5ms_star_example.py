@@ -80,7 +80,8 @@ file_parameters = 'model_parameters_0p5ms_star'
 #
 # (5) (Optional) Chemistry code directory:
 # where is the checmial network, only needed if you want to use the chemical network we provide
-chem_code_dir = os.path.join(package_position, 'chemistry', 'reducedRGH22')
+# name of a chemistry network shipped with DiskMINT (or a full path to your own copy)
+chem_code_dir = 'reducedRGH22'
 
 #
 # II. The Options of the Model

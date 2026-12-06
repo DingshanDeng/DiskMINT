@@ -1,14 +1,18 @@
-"""
- DiskMINT model
- Based RADMC3D, and LIME
- Dingshan Deng
- dingshandeng@arizona.edu
+"""DiskMINT: Disk Model for INdividual Targets.
+
+Self-consistent thermochemical disk models built on RADMC-3D (dust radiative
+transfer), vertical hydrostatic equilibrium and a reduced chemical network.
+
+Author: Dingshan Deng (dingshandeng@arizona.edu)
 """
 
 from importlib.metadata import version, PackageNotFoundError
+
+from ._logging import log_to_file, remove_default_handler, set_log_level
+from ._logging import _setup_default_handler
 from . import constants
-# from . import wrapper_model_parameters
-# from . import wrapper_disk_density
+
+_setup_default_handler()
 
 # -----------------------------------------------------------
 # Version Handling: Reads from installed package metadata
@@ -21,5 +25,6 @@ except PackageNotFoundError:
     __version__ = "unknown (source)"
 
 __author__ = "Dingshan Deng"
-__copyright__ = "Copyright (C) 2023-2025 Dingshan Deng"
-__all__ = ["constants", "model", "disk_density", "execute", "dustopac", "modelgrid", "garden"]
+__copyright__ = "Copyright (C) 2023-2026 Dingshan Deng"
+__all__ = ["constants", "model", "disk_density", "execute", "dustopac", "modelgrid", "garden",
+           "set_log_level", "log_to_file", "remove_default_handler"]

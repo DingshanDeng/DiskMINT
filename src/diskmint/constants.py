@@ -1,3 +1,4 @@
+"""Physical and astronomical constants used by DiskMINT (cgs units)."""
 #
 # Name of the unit system
 #

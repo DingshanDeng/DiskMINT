@@ -3,15 +3,21 @@
 # author: Dingshan Deng @ University of Arizona
 # contact: dingshandeng@arizona.edu
 # created: 05/18/2023
-# new version updated: 04/08/2025
-# DiskMINT v1.5.0
+# Part of DiskMINT; the package version is set in pyproject.toml
+# (available as diskmint.__version__).
+"""Model parameters (``Parameters``, read from / written to CSV) and the model
+state (``Mint``: grid, initial densities, dust size distribution).
+"""
 
+import logging
 import os
 
 import numpy as np
 
 from . import disk_density as dd
 from .constants import au, ms, rs
+
+logger = logging.getLogger(__name__)
 
 
 class Parameters:
@@ -76,9 +82,9 @@ class Parameters:
             elif new_value is not None and new_valuetype is not None:
                 self.set_parameter(name, new_value, new_units, new_description, new_valuetype)
             else:
-                print('Warnning! But keep going.')
-                print('new parameters are set but without any values!')
-                print('the new parameters is %s'%(name))
+                logger.warning('Warnning! But keep going.')
+                logger.info('new parameters are set but without any values!')
+                logger.info('the new parameters is %s'%(name))
             
     def get_parameter_info(self, name):
         """
@@ -132,8 +138,8 @@ class Parameters:
                     
                     data = line.split(',')
                     if verbose:
-                        print(line)
-                        print(data)
+                        logger.info(line)
+                        logger.info(data)
                     
                     name = data[0].strip()
                     value = data[1].strip()
@@ -152,8 +158,8 @@ class Parameters:
                             try:
                                 value = np.float64(value)
                             except ValueError:
-                                print('the input value is not str and cannot be converted to float64')
-                                print('If it is a str or list, please identify in the valuetype column')
+                                logger.warning('the input value is not str and cannot be converted to float64')
+                                logger.info('If it is a str or list, please identify in the valuetype column')
                                 value = value
                         
                     else:
@@ -1103,11 +1109,11 @@ class Mint:
 
         # Debug check
         if not os.path.exists(self.chem_code_dir):
-            print(f"[DiskMINT Warning] Binary directory not found at: {self.chem_code_dir}")
-            print("Please set: export DISKMINT_BIN_DIR='/path/to/diskmint/chemistry/bin'")
-            print("Or ensure the development directory structure is intact: so that")
-            print(f"the chemistry binaries can be found at: {self.chem_code_dir}.")
-            print("or the chemistry part is located at `../../chemistry/bin` relative to this model.py file.")
+            logger.warning(f"[DiskMINT Warning] Binary directory not found at: {self.chem_code_dir}")
+            logger.info("Please set: export DISKMINT_BIN_DIR='/path/to/diskmint/chemistry/bin'")
+            logger.info("Or ensure the development directory structure is intact: so that")
+            logger.info(f"the chemistry binaries can be found at: {self.chem_code_dir}.")
+            logger.info("or the chemistry part is located at `../../chemistry/bin` relative to this model.py file.")
         
         #
         # whether to save the radmc3d model results in another folder
@@ -1169,17 +1175,17 @@ class Mint:
             
         self.setup_gas_density(para, bool_initial_setup=True)
 
-        print('input primary mdiskd: %.3e [ms]'%(para.mdiskd/ms))
-        print('setup primary mdiskd: %.3e [ms]'%(self.mdiskd_setup_1/ms))
+        logger.info('input primary mdiskd: %.3e [ms]'%(para.mdiskd/ms))
+        logger.info('setup primary mdiskd: %.3e [ms]'%(self.mdiskd_setup_1/ms))
         
         # if para.mdiskd_2 > 0:
-        print('input secondary mdiskd_2: %.3e [ms]'%(para.mdiskd_2/ms))
-        print('setup secondary mdiskd_2: %.3e [ms]'%(self.mdiskd_setup_2/ms))
+        logger.info('input secondary mdiskd_2: %.3e [ms]'%(para.mdiskd_2/ms))
+        logger.info('setup secondary mdiskd_2: %.3e [ms]'%(self.mdiskd_setup_2/ms))
 
-        print('setup total mdiskd: %.3e [ms]'%(self.mdiskd_setup/ms))
+        logger.info('setup total mdiskd: %.3e [ms]'%(self.mdiskd_setup/ms))
 
-        print('setup mdiskg: %.3e [ms]'%(self.mdiskg_setup/ms))
-        print('setup gtd: %.3e'%(self.mdiskg_setup/self.mdiskd_setup))
+        logger.info('setup mdiskg: %.3e [ms]'%(self.mdiskg_setup/ms))
+        logger.info('setup gtd: %.3e'%(self.mdiskg_setup/self.mdiskd_setup))
         
         # set up wavelength
         self.setup_wavelengths(para)
@@ -1313,23 +1319,23 @@ class Mint:
         # Make Dust Density model according to Woitke2016
         #
         if len(sigmad_reference) == 0:
-            print('Used the powerlow for surface density and tapering-off: %.3f; %.3f'%(plsig, plsig2))
+            logger.info('Used the powerlow for surface density and tapering-off: %.3f; %.3f'%(plsig, plsig2))
             self.sigmad = sigmad0 * (self.rr*np.cos(self.zr)/au)**plsig * np.exp(-(self.rr*np.cos(self.zr)/Rtap)**(plsig2))
         else:
-            print('Use the input reference surface density distribution to build the sigmad')
+            logger.info('Use the input reference surface density distribution to build the sigmad')
             self.sigmad = dd.place_surface_density(sigmad_reference, rc=self.rc, thetac=self.thetac, phic=self.phic, coord='sph')
         
         if para.rdisk_in > 0.0:
             self.sigmad[self.rr < para.rdisk_in] = 0.0
         
         if scaleheight_index == 1:
-            print('Used the Method 1 to setup Hp, with Hp100 = %.3f'%(hp100/au))
+            logger.info('Used the Method 1 to setup Hp, with Hp100 = %.3f'%(hp100/au))
             self.hp   = hp100 * (self.rr*np.cos(self.zr)/(100*au))**plh
         elif scaleheight_index == 2:
-            print('Used the Method 2 to setup Hp, with hprcr = %.3f at Rc = %.3f'%(hprcr, Rtap/au))
+            logger.info('Used the Method 2 to setup Hp, with hprcr = %.3f at Rc = %.3f'%(hprcr, Rtap/au))
             self.hp   = hprcr * Rtap * (self.rr*np.cos(self.zr)/(Rtap))**plh
         else:
-            print('WRONG INPUT for the ScaleHeight Index, \n now switching to default value of using hp100 = 10 AU at 100AU')
+            logger.warning('WRONG INPUT for the ScaleHeight Index, \n now switching to default value of using hp100 = 10 AU at 100AU')
             self.hp   = 10 * au * (self.rr*np.cos(self.zr)/(100*au))**plh
 
         if hasattr(self, 'vol'):
@@ -1389,15 +1395,15 @@ class Mint:
             #
             # Make Dust Density model according to Woitke2016
             #
-            print('Used the powerlow for surface density: %.3f;'%(plsig))
+            logger.info('Used the powerlow for surface density: %.3f;'%(plsig))
             self.sigmad_2 = sigmad0 * (self.rr*np.cos(self.zr)/au)**plsig
             self.sigmad_2[self.rr > Rout] = 0.0 # sharp-cut the outer rim of the secondary dust disk.
             
             if scaleheight_index == 1:
-                print('Used the Method 1 to setup Hp, with Hp100 = %.3f'%(hp100/au))
+                logger.info('Used the Method 1 to setup Hp, with Hp100 = %.3f'%(hp100/au))
                 self.hp   = hp100 * (self.rr*np.cos(self.zr)/(100*au))**plh
             else:
-                print('WRONG INPUT for the ScaleHeight Index, \n now switching to default value of using hp100 = 10 AU at 100AU')
+                logger.warning('WRONG INPUT for the ScaleHeight Index, \n now switching to default value of using hp100 = 10 AU at 100AU')
                 self.hp   = 10 * au * (self.rr*np.cos(self.zr)/(100*au))**plh
 
             if hasattr(self, 'vol'):
@@ -1635,7 +1641,7 @@ class Mint:
 
         
         if len(fracs) == 0:
-            print('Computing Frations of Dust Species Assuming in the same Slope')
+            logger.info('Computing Frations of Dust Species Assuming in the same Slope')
             
             for ai in [ai_1, ai_2]:
                 mass_dustfrac_all = massdust_i(np.max(ai), np.min(ai), rhobulk = rhobulk, pla=pla)
@@ -1655,7 +1661,7 @@ class Mint:
             """
             **TODO** the part below might not work as designed so far.
             """
-            print('Using User Provided Dust Mass Fractions as:', fracs)
+            logger.info('%s %s', 'Using User Provided Dust Mass Fractions as:', fracs)
             
             for ai in [ai_1, ai_2]:
                 # set up the fractions for each dust sub-species

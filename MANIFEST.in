@@ -2,18 +2,18 @@
 include README.md
 include LICENSE
 include pyproject.toml
-include CMakeLists.txt
+include Makefile
 
 # --- Fortran chemistry sources (so sdists can build the executables) ---
 recursive-include chemistry/src *.f90 *.F90 *.inc *.f
 
-# --- Runtime template/data folders shipped inside the wheel (installed by CMake) ---
-recursive-include chemistry/reducedRGH22 *
-recursive-include chemistry/with_CO2_ice *
-recursive-include chemistry/without_CO2_ice *
+# --- Runtime data shipped inside the package (see [tool.setuptools.package-data]) ---
+# The chemistry network templates live in src/diskmint/data/chem/<network>/
+recursive-include src/diskmint/data/chem *
 recursive-include src/diskmint/garden/data *.joblib
 recursive-include examples/example_diskmint_garden *
 include docs/source/examples/example_garden.md
+include chemistry/src/Makefile
 
 # --- Do NOT ship prebuilt binaries or local build artifacts ---
 prune chemistry/bin
