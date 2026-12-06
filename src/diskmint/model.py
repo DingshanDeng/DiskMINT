@@ -514,9 +514,47 @@ class Parameters:
     def nr_dust_2(self, value):
         self.edit_parameter("nr_dust_2", new_value=value, new_units=None, new_description='Number of the dust species with the dust opacity 2')
 
+    def dust_populations(self):
+        """Return the dust populations that are in use.
+
+        A population is in use when its number of size bins is > 0, so a
+        single-population model only needs ``nr_dust_2 = 0`` (the other ``*_2``
+        parameters are then ignored).
+
+        Returns:
+            list of dicts with keys ``name`` (opacity name), ``nr`` (number of
+            size bins), ``amin`` and ``amax`` (cm), in population order.
+        """
+        pops = []
+        for i in (1, 2):
+            nr = int(self.get_parameter_value('nr_dust_%d' % i) or 0)
+            if nr > 0:
+                pops.append({'name': str(self.get_parameter_value('dustopacname_%d' % i)),
+                             'nr': nr,
+                             'amin': self.get_parameter_value('amin_%d' % i),
+                             'amax': self.get_parameter_value('amax_%d' % i)})
+        return pops
+
+    def _derived_value(self, name, derived, units=None):
+        """Return ``derived``; if the stored parameter disagrees, warn and correct it.
+
+        Used for parameters that only summarise other parameters
+        (``dust_spec_nr``, ``amin_all``, ``amax_all``). Before v1.8 they were
+        read as given, so a stale value (e.g. after editing ``nr_dust_1``)
+        produced inconsistent RADMC-3D inputs.
+        """
+        stored = self.get_parameter_value(name)
+        if stored is None or not np.isclose(float(stored), float(derived), rtol=1e-12, atol=0):
+            if stored is not None:
+                logger.warning('[DiskMINT Warning] %s = %s in the parameters does not match the dust '
+                               'populations in use; using %s instead.' % (name, stored, derived))
+            self.edit_parameter(name, new_value=derived, new_units=units)
+        return derived
+
     @property
     def dust_spec_nr(self):
-        return int(self.get_parameter_value("dust_spec_nr"))
+        """Total number of dust species = sum of ``nr_dust_*`` of the populations in use."""
+        return int(self._derived_value('dust_spec_nr', sum(p['nr'] for p in self.dust_populations())))
 
     @dust_spec_nr.setter
     def dust_spec_nr(self, value):
@@ -556,7 +594,8 @@ class Parameters:
 
     @property
     def amin_all(self):
-        return self.get_parameter_value("amin_all")
+        """Smallest grain size [cm] over the dust populations in use."""
+        return self._derived_value('amin_all', min(p['amin'] for p in self.dust_populations()), units='cm')
 
     @amin_all.setter
     def amin_all(self, value):
@@ -564,7 +603,8 @@ class Parameters:
 
     @property
     def amax_all(self):
-        return self.get_parameter_value("amax_all")
+        """Largest grain size [cm] over the dust populations in use."""
+        return self._derived_value('amax_all', max(p['amax'] for p in self.dust_populations()), units='cm')
 
     @amax_all.setter
     def amax_all(self, value):
@@ -1343,6 +1383,9 @@ class Mint:
         else:
             self.calculate_volume()
 
+        # keep the primary disk's scale height (self.hp is overwritten by a secondary disk)
+        self.hp_1 = self.hp.copy()
+
         self.rhod = self.sigmad/(np.sqrt(2*np.pi) * self.hp) * np.exp(-((self.rr*np.sin(self.zr))**2 / ( 2 * self.hp**2)))
         
         mass = (self.rhod*self.vol).sum(0).sum(0).sum(0)
@@ -1628,8 +1671,10 @@ class Mint:
         # ai_sm = np.logspace(np.log10(para.amin_1), np.log10(para.amax_1), para.nr_dust_1 + 1)
         # ai_bg = np.logspace(np.log10(para.amin_2), np.log10(para.amax_2), para.nr_dust_2 + 1)
         # ai    = np.hstack([ai_sm[:-1], ai_bg])
-        ai_1 = np.logspace(np.log10(para.amin_1), np.log10(para.amax_1), para.nr_dust_1 + 1)
-        ai_2 = np.logspace(np.log10(para.amin_2), np.log10(para.amax_2), para.nr_dust_2 + 1)
+        # size-bin edges of each dust population in use (a population with
+        # nr_dust_* = 0 is skipped, so its amin/amax need not be valid)
+        ai_pops = [np.logspace(np.log10(pop['amin']), np.log10(pop['amax']), pop['nr'] + 1)
+                   for pop in para.dust_populations()]
         """
         **TODO**
         in current version, only one uniform dust composition
@@ -1643,7 +1688,7 @@ class Mint:
         if len(fracs) == 0:
             logger.info('Computing Frations of Dust Species Assuming in the same Slope')
             
-            for ai in [ai_1, ai_2]:
+            for ai in ai_pops:
                 mass_dustfrac_all = massdust_i(np.max(ai), np.min(ai), rhobulk = rhobulk, pla=pla)
                 numb_dustfrac_all = numbdust_i(np.max(ai), np.min(ai), rhobulk = rhobulk, pla=pla)
 
@@ -1663,7 +1708,7 @@ class Mint:
             """
             logger.info('%s %s', 'Using User Provided Dust Mass Fractions as:', fracs)
             
-            for ai in [ai_1, ai_2]:
+            for ai in ai_pops:
                 # set up the fractions for each dust sub-species
                 for i in range(len(ai) - 1):
                     ai_max = ai[i+1]

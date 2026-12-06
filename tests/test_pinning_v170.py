@@ -26,6 +26,20 @@ import pinning_cases as pc
 RTOL = 1e-12
 
 
+def _drop_duplicate_dustopac_entries(ref):
+    """v1.7.0 listed population 1 twice when dustopacname_2 == dustopacname_1
+    (numbers: format, n_species, then (1, 0) per listed entry). Keep the first
+    n_species entries."""
+    return ref[:2 + 2 * int(ref[1])]
+
+
+# Intended behaviour changes since v1.7.0 (plan Phase 2). The frozen reference
+# is never edited; each entry says how the v1.7.0 values map to the expected ones.
+INTENDED_CHANGES = {
+    "problem_setup/dustopac.inp": ("2.5 / B6", _drop_duplicate_dustopac_entries),
+}
+
+
 @pytest.fixture(scope="module")
 def reference():
     """The frozen v1.7.0 results, as a dict of arrays."""
@@ -61,6 +75,8 @@ def _keys():
 @pytest.mark.parametrize("key", _keys())
 def test_matches_v170_reference(key, reference, computed):
     got, want = computed[key], reference[key]
+    if key in INTENDED_CHANGES:
+        want = INTENDED_CHANGES[key][1](want)
     assert got.shape == want.shape, f"{key}: shape {got.shape} != {want.shape}"
     np.testing.assert_allclose(got, want, rtol=RTOL, atol=0, equal_nan=True,
                                err_msg=key)

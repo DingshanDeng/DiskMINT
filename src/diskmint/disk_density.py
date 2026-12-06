@@ -1099,24 +1099,26 @@ def problem_setup(mint):
     So here, a combination of 2 sub-species make sense, and I would recommend try not 
     to use more than 2.
     """
-    dustopacname_list = [para.dustopacname_1, para.dustopacname_2]
+    # one entry per size bin of each dust population in use; a population with
+    # nr_dust_* = 0 is skipped (before v1.8, dustopacname_2 == dustopacname_1
+    # listed population 1 twice)
+    pops = para.dust_populations()
+    names = [pop['name'] for pop in pops]
+    if len(set(names)) != len(names):
+        raise ValueError('Two dust populations in use have the same opacity name %r: their '
+                         'dustkappa_<name>_<i>.inp files would collide. Use different '
+                         'dustopacname_1/dustopacname_2, or set nr_dust_2 = 0 for a single '
+                         'population.' % names[0])
     with open(os.path.join(mint.file_dir, 'dustopac.inp'), 'w+') as f:
         f.write('2               Format number of this file\n')
         f.write('%i              Nr of dust species\n' % (dust_nr))
         f.write('============================================================================\n')
-        for i_index, i_name in enumerate(dustopacname_list):
-            if i_name == para.dustopacname_1:
-                for j in range(para.nr_dust_1):
-                    f.write('1               Way in which this dust species is read\n')
-                    f.write('0               0=Thermal grain\n')
-                    f.write('%s_%s           Extension of name of dustkappa_***.inp file\n' % (i_name, j))
-                    f.write('----------------------------------------------------------------------------\n')
-            elif i_name == para.dustopacname_2:
-                for j in range(para.nr_dust_2):
-                    f.write('1               Way in which this dust species is read\n')
-                    f.write('0               0=Thermal grain\n')
-                    f.write('%s_%s           Extension of name of dustkappa_***.inp file\n' % (i_name, j))
-                    f.write('----------------------------------------------------------------------------\n')
+        for pop in pops:
+            for j in range(pop['nr']):
+                f.write('1               Way in which this dust species is read\n')
+                f.write('0               0=Thermal grain\n')
+                f.write('%s_%s           Extension of name of dustkappa_***.inp file\n' % (pop['name'], j))
+                f.write('----------------------------------------------------------------------------\n')
 
     #
     # Write the radmc3d.inp control file
@@ -3456,6 +3458,43 @@ def read_in_rhodust(file_name = 'rhodust_probset.inp'):
     logger.info('%s %s', "Reshaped array shape:", rhodust.shape)
     
     return rhodust
+
+
+def write_parametric_gas_temperature(mint, filename='gas_temperature.inp'):
+    """Write the gas temperature that matches the parametric (Gaussian) gas structure.
+
+    Without VHSE the gas follows the prescribed Gaussian with scale height
+    ``H_p`` (``hp100``, ``plh``, ``scaleheight_index``), and no
+    ``gas_temperature.inp`` is produced. The steps that read one (dust settling,
+    dust inner rim) then use
+
+        T_H = mu * (H_p * Omega_K)^2 / k,   Omega_K = sqrt(G M_star / R^3),
+
+    the temperature whose sound speed gives c_s / Omega_K = H_p at the
+    cylindrical radius R, so settling is consistent with the gas structure.
+    The chemistry does not use this file (``chemistry_setup`` solves Tgas from
+    Tdust).
+
+    Args:
+        mint: the ``model.Mint`` object (after construction).
+        filename: output file, relative to ``mint.file_dir``.
+    Returns:
+        T_H as an array of shape (nr, ntheta, nphi).
+    """
+    para = mint.parameters
+    hp = getattr(mint, 'hp_1', mint.hp)  # primary disk; mint.hp may be the secondary's
+    rcyl = mint.rr * np.cos(mint.zr)
+    omega = np.sqrt(const.gg * para.mstar / rcyl ** 3)
+    tgas = const.mu * (hp * omega) ** 2 / const.kk
+    path = os.path.join(mint.file_dir, filename)
+    with open(path, 'w') as f:
+        f.write('1\n')  # Format number
+        f.write('%d\n' % tgas.size)  # Nr of cells
+        tgas.ravel(order='F').tofile(f, sep='\n', format='%13.6e')
+        f.write('\n')
+    logger.info('wrote %s from the parametric scale height (no VHSE): T_H min/median/max = '
+                '%.1f / %.1f / %.1f K' % (filename, tgas.min(), np.median(tgas), tgas.max()))
+    return tgas
 
 
 def set_dust_settling(mint, verbose=False):

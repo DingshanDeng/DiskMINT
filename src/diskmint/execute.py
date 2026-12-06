@@ -432,6 +432,10 @@ def runmodel(mint, test_alliteration=False):
     else: 
         """For the case without using VHSE but want dust settling"""
         if mint.bool_dust_settling & proceed_code:
+            # without VHSE no gas_temperature.inp exists yet; settling needs one
+            # that matches the parametric gas scale height (B14)
+            if not os.path.exists(os.path.join(mint.file_dir, 'gas_temperature.inp')):
+                dd.write_parametric_gas_temperature(mint)
             #
             # solve the dust settling
             #
@@ -470,6 +474,9 @@ def runmodel(mint, test_alliteration=False):
             # solve_gastemp(mint, dustdens, Tdust, bool_output_gastemp=True)
             # os.system('mv gas_temperature_direct_output.inp gas_temperature.inp')
         
+    # label for the saved snapshot files (i_iter only exists when VHSE ran)
+    iter_label = str(i_iter) if mint.bool_VHSE else 'GS'
+
     bool_frag_andor_drift = mint.bool_dust_fragmentation or mint.bool_dust_radial_drifting
     if bool_frag_andor_drift & proceed_code:
         
@@ -477,17 +484,17 @@ def runmodel(mint, test_alliteration=False):
         # Save old files and update dust density file
         #
         # the dust density for the previous iteration
-        filename0 = "dust_density_mdust_VHSE_" + str(i_iter) + "_before_fragordrift.dat"
+        filename0 = "dust_density_mdust_VHSE_" + iter_label + "_before_fragordrift.dat"
         os.system("cp dust_density.inp " + filename0)
         # the dust temperature for the previous iteration
-        filename1 = "dust_temperature_mdust_VHSE_" + str(i_iter) + "_before_fragordrift.dat"
+        filename1 = "dust_temperature_mdust_VHSE_" + iter_label + "_before_fragordrift.dat"
         os.system("cp dust_temperature.dat " + filename1)
         # the gas temperature for the previous iteration
-        filename2 = "gas_temperature_mdust_VHSE_" + str(i_iter) + "_before_fragordrift.inp"
+        filename2 = "gas_temperature_mdust_VHSE_" + iter_label + "_before_fragordrift.inp"
         os.system("cp gas_temperature.inp " + filename2)
         # the ratio g2d grid
         if os.path.exists('ratio_g2d_grid.dat'):
-            filename3 = "ratio_g2d_grid_VHSE_" + str(i_iter) + "_before_fragordrift.dat"
+            filename3 = "ratio_g2d_grid_VHSE_" + iter_label + "_before_fragordrift.dat"
             os.system("cp ratio_g2d_grid.dat " + filename3)
 
         logger.info('the files for this iteration are saved as\n%s\n%s\n%s'%(filename0, filename1, filename2))
@@ -514,6 +521,8 @@ def runmodel(mint, test_alliteration=False):
     """add the dust inner rim"""
     if mint.bool_dust_inner_rim & proceed_code:
         """(devloping)"""
+        if not os.path.exists(os.path.join(mint.file_dir, 'gas_temperature.inp')):
+            dd.write_parametric_gas_temperature(mint)  # B14, no VHSE
         dd.add_dust_rim(mint, verbose=True)
         
         # the dust density for the previous iteration
