@@ -85,7 +85,8 @@ def main():
     if args.param_file is not None:
         para.read_parameters_from_csv(filename=args.param_file, directory=working_dir, extension='')
     else:
-        para.read_parameters_from_csv(filename=("model_parameters_%.1fMsolar.csv" % args.mstar).replace('.', 'p'), directory=working_dir, extension='')
+        # e.g. mstar 0.3 -> model_parameters_0p3Msolar.csv
+        para.read_parameters_from_csv(filename="model_parameters_%sMsolar.csv" % ("%.1f" % args.mstar).replace('.', 'p'), directory=working_dir, extension='')
     
     # Update parameters
     para.edit_parameter("chemical_save_dir", new_value=save_dir)
@@ -162,6 +163,12 @@ def main():
     mint.bool_chemistry = bool_chemistry
     mint.bool_savemodel = bool_savemodel
     mint.chem_code_dir = chem_code_dir
+    # settings used for the DiskMINT grid (same as the paper grid runs)
+    mint.bool_temp_decouple = False
+    mint.bool_dust_fragmentation = False
+    mint.bool_dust_radial_drifting = False
+    mint.bool_dust_inner_rim = False
+    mint.bool_same_rc_as_radmc3d = True  # chemistry on the RADMC-3D radial grid
     
     # Run the model
     exe.runmodel(mint, test_alliteration=False)

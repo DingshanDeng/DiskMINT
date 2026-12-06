@@ -19,19 +19,79 @@ import numpy as np
 
 from . import disk_density as dd
 from . import modelgrid
+from .errors import RADMC3DError
 
 logger = logging.getLogger(__name__)
 
 
-def runmodel(mint, test_alliteration=False):
+# --------------------------------------------------------------------------
+# file helpers (replace the old os.system rm/cp/mv calls, which ignored errors)
+# --------------------------------------------------------------------------
+
+def _remove(patterns):
+    """Delete files matching any of the glob patterns (missing files are fine)."""
+    for pattern in patterns:
+        for path in glob.glob(pattern):
+            if os.path.isfile(path) or os.path.islink(path):
+                os.remove(path)
+
+
+def _copy(src, dst, required=False):
+    """Copy a file. A missing source raises if *required*, else is logged and skipped."""
+    if not os.path.isfile(src):
+        if required:
+            raise FileNotFoundError(f"{src} not found in {os.getcwd()}")
+        logger.info(f"{src} does not exist; not copied to {dst}")
+        return False
+    shutil.copyfile(src, dst)
+    return True
+
+
+def _move(src, dst, required=True):
+    """Rename a file. A missing source raises if *required*, else warns and skips."""
+    if not os.path.isfile(src):
+        if required:
+            raise FileNotFoundError(f"{src} not found in {os.getcwd()}; the previous step did not write it")
+        logger.warning(f"{src} not found; {dst} is not updated")
+        return False
+    os.replace(src, dst)
+    return True
+
+
+def runmodel(mint, test_alliteration=None):
     """
-    Run the DiskMINT model
-    
+    Run the DiskMINT model.
+
+    The model runs inside ``mint.file_dir``; the working directory is restored
+    afterwards, also when a step fails.
+
     Args:
         mint (object): The DiskMINT model object containing the data and parameters to be saved.
-        test_alliteration (bool): If True, force to run the all the iterations set up for VHSE to see whether it is truly converged at the last few iterations.
-        test_io (bool): If True, this run model exe only tests the i/o from the datadir (assuming it was already executed before)
+        test_alliteration (bool or None): deprecated alias of ``mint.vhse_run_all_iterations``;
+            if given, it overrides that attribute for this run.
+
+    Returns:
+        bool: True if the run finished.
+
+    Raises:
+        RADMC3DError: if a RADMC-3D call fails.
+        ChemistryError: if the chemistry binaries fail.
+        FileNotFoundError: if a step did not write a file the next step needs.
     """
+    start_dir = os.getcwd()
+    try:
+        return _runmodel(mint, test_alliteration=test_alliteration)
+    finally:
+        os.chdir(start_dir)
+
+
+def _runmodel(mint, test_alliteration=None):
+    """The body of :func:`runmodel` (runs with the cwd set to ``mint.file_dir``)."""
+    # VHSE convergence settings (B4); getattr keeps Mint objects made by older code working
+    vhse_criterion = getattr(mint, 'vhse_criterion', 0.05)
+    vhse_stagnation_tol = getattr(mint, 'vhse_stagnation_tol', 0.0)
+    if test_alliteration is None:
+        test_alliteration = getattr(mint, 'vhse_run_all_iterations', False)
 
     proceed_code = True
     
@@ -73,8 +133,7 @@ def runmodel(mint, test_alliteration=False):
     # os.system("rm dust_temperature_*.dat")
     # os.system("rm gas_temperature_*.new")
     file_list = ['dust_density.inp', 'dust_temperature.dat', 'gas_temperature.inp', 'gas_temperature.new', 'dust_density_*.dat', 'dust_temperature_*.dat', 'gas_temperature_*.new', 'gas_temperature_*.inp', 'dust_density_*.inp', 'dust_density_*.new', 'dust_density_settled.new', 'ratio_g2d_grid_*.dat', 'ratio_g2d_grid_*.new','ratio_g2d_grid.*', 'rhodust_all_probset.inp', 'rhogas_probset.inp', 'rhodust_probset.inp', 'dust_add_rim.new', 'taux.dat', 'tauz_dn.dat', 'tauz_up.dat', 'spectrum_*.out', 'spectrum.out']
-    for file_name_i in file_list:
-        os.system("rm %s"%(file_name_i))
+    _remove(file_list)
 
     #
     # Call problem_setup
@@ -92,30 +151,11 @@ def runmodel(mint, test_alliteration=False):
         dd.problem_setup(mint)
         logger.info("Done with problem_setup setup")
 
-        nr_redundant_itr = 3
-        i_redundant_iter = 1
-        
-        # comp dust temperature
-        os.system(command_mctherm)
-        
-        fname = 'dust_temperature.dat'
-        key_out = 0
-        while not key_out:
-            if os.path.isfile(fname):
-                logger.info('successfully obtained the dust_temperature.dat')
-                key_out = 1
-            
-            elif i_redundant_iter <= nr_redundant_itr:
-                i_redundant_iter += 1
-                logger.info("run the initial radmc3d mctherm for #%i time"%(i_redundant_iter))
-                
-                # os.system(command_mctherm)
-                dd.get_new_dust_temperature(mint, command=command_mctherm, bool_clean_dusttemp_midplane=mint.bool_clean_dusttemp_midplane)
-                
-            else:
-                logger.error('Something wrong with the initial iteration, check the code before proceeding')
-                key_out = 1
-                proceed_code = False
+        # comp dust temperature (raises RADMC3DError if RADMC-3D fails)
+        dd.run_radmc3d(command_mctherm)
+        if not os.path.isfile('dust_temperature.dat'):
+            raise RADMC3DError(f"'{command_mctherm}' finished but wrote no dust_temperature.dat in {os.getcwd()}")
+        logger.info('successfully obtained the dust_temperature.dat')
     
     # read in the previous files        
     else:
@@ -156,7 +196,7 @@ def runmodel(mint, test_alliteration=False):
 
         for ic, file_name_i in enumerate(file_list):
             filename = file_dir_readin + filein_list[ic]
-            os.system("cp " + filename + " " + file_name_i)
+            _copy(filename, file_name_i, required=not file_name_i.startswith('spectrum'))
 
         #
         # The Module Below relies on reading in the new dust opacity, 
@@ -164,16 +204,17 @@ def runmodel(mint, test_alliteration=False):
         #
         #  import wrapper_scripts.wrapper_disk_density as dd
 
-        os.system('rm dustkappa_*.inp')
-        os.system('cp ' + file_dir_readin + 'dustkappa_*.inp ./')
+        _remove(['dustkappa_*.inp'])
+        for filename in glob.glob(file_dir_readin + 'dustkappa_*.inp'):
+            _copy(filename, os.path.basename(filename), required=True)
 
     command_sed = "radmc3d sed incl %.1f phi %.1f" % (para.incl, para.phi)  # setthreads 10"
     # Compute the sed for the Gaussian Model
     if mint.bool_SED and mint.bool_startover and proceed_code:
         if not mint.bool_VHSE:
-            os.system(command_sed)
+            dd.run_radmc3d(command_sed)
             filename = "spectrum_init_GS.out"
-            os.system("cp spectrum.out " + filename)
+            _copy("spectrum.out", filename, required=True)
 
     # Save the initial Gaussian disk before VHSE calculation    
     if mint.bool_chemistry and proceed_code:
@@ -242,8 +283,8 @@ def runmodel(mint, test_alliteration=False):
                     logger.info('dust and gas are de-coupled, rhodust is updated according to the settling solver at itr #%i'%(i_iter))
                     
                     # move the new files as the input
-                    os.system('mv dust_density_settled.new dust_density.inp')
-                    os.system("mv ratio_g2d_grid.new ratio_g2d_grid.dat")
+                    _move("dust_density_settled.new", "dust_density.inp")
+                    _move("ratio_g2d_grid.new", "ratio_g2d_grid.dat", required=False)
                 
                 # then we need to do the thermal calculation again to get the new dust Temperature
                 # os.system("radmc3d mctherm")
@@ -282,27 +323,27 @@ def runmodel(mint, test_alliteration=False):
             #
             # the dust density for the previous iteration
             filename0 = "dust_density_mdust_VHSE_" + str(i_iter) + ".dat"
-            os.system("cp dust_density.inp " + filename0)
+            _copy("dust_density.inp", filename0)
             # the dust temperature for the previous iteration
             filename1 = "dust_temperature_mdust_VHSE_" + str(i_iter) + ".dat"
-            os.system("cp dust_temperature.dat " + filename1)
+            _copy("dust_temperature.dat", filename1)
             # the gas temperature for the previous iteration
             filename2 = "gas_temperature_mdust_VHSE_" + str(i_iter) + ".inp"
-            os.system("cp gas_temperature.inp " + filename2)
+            _copy("gas_temperature.inp", filename2)
             
             logger.info('the input files for this iteration (= the files for previous iteration) are saved as\n%s\n%s\n%s'%(filename0, filename1, filename2))
             
             # the ratio g2d grid
             if os.path.exists('ratio_g2d_grid.dat'):
                 filename3 = "ratio_g2d_grid_VHSE_" + str(i_iter) + ".dat"
-                os.system("cp ratio_g2d_grid.dat " + filename3)
+                _copy("ratio_g2d_grid.dat", filename3)
                 
                 logger.info('%s is also saved'%(filename3))
                 
             if mint.bool_clean_dusttemp_midplane:
                 # the original dust temperature for the previous iteration
                 filename4 = "dust_temperature_originalmidplane_mdust_VHSE_" + str(i_iter) + ".dat"
-                os.system("cp dust_temperature_originalmidplane.dat " + filename4)
+                _copy("dust_temperature_originalmidplane.dat", filename4)
 
                 logger.info('%s is also saved'%(filename4))
 
@@ -312,8 +353,8 @@ def runmodel(mint, test_alliteration=False):
             # os.system("cp ratio_g2d_grid.new " + filename4)
             
             # put the newly calculated dust density and g2d grid to the inp files.
-            os.system("mv dust_density.new dust_density.inp")
-            os.system("mv ratio_g2d_grid.new ratio_g2d_grid.dat")
+            _move("dust_density.new", "dust_density.inp")
+            _move("ratio_g2d_grid.new", "ratio_g2d_grid.dat", required=False)
             
             """
             # read in the dust density 2 (new density this iteration)
@@ -377,18 +418,19 @@ def runmodel(mint, test_alliteration=False):
                 
                 else:
                     
-                    different_criteria = 0.05 # 0.1 and 0.05 tried in the past
+                    different_criteria = vhse_criterion # 0.1 and 0.05 tried in the past
                     if np.nanmax(difference_test) < different_criteria:
                         logger.info('the delta_rho/rho is less than criteria of %.2f'%(different_criteria))
                         logger.info('meet the criteria at itr %i' % (i_iter))
                         proceed_code = True
                         key_out = 1 
                         
-                    elif (difference_test_mean_t >= difference_test_mean_prev_itr) & (difference_test_max_t >= difference_test_max_prev_itr):
+                    elif ((difference_test_mean_t >= difference_test_mean_prev_itr * (1.0 + vhse_stagnation_tol))
+                          & (difference_test_max_t >= difference_test_max_prev_itr * (1.0 + vhse_stagnation_tol))):
                         logger.info('the differences starts to increase from this iteration')
                         logger.info('the delta_rho/rho in previous iterations are with\nmean %.3e and max %.3e' % (difference_test_mean_prev_itr, difference_test_max_prev_itr))
                         logger.info('the current set up might not be able to decrease this difference and converge into the set up criteria')
-                        logger.info('please consider increase nr and nphot')
+                        logger.info('please consider increase nr and nphot, or allow some rise with mint.vhse_stagnation_tol')
                         logger.warning('code still proceed; be careful with the results.')
                         proceed_code = True
                         key_out = 1
@@ -443,25 +485,25 @@ def runmodel(mint, test_alliteration=False):
             
             # the dust density for the previous iteration
             filename0 = "dust_density_mdust_GS_" + "final_before_dustset.dat"
-            os.system("cp dust_density.inp " + filename0)
+            _copy("dust_density.inp", filename0)
             # the dust temperature for the previous iteration
             filename1 = "dust_temperature_mdust_GS_" + "final_before_dustset.dat"
-            os.system("cp dust_temperature.dat " + filename1)
+            _copy("dust_temperature.dat", filename1)
             # the gas temperature for the previous iteration
             filename2 = "gas_temperature_mdust_GS_" + "final_before_dustset.inp"
-            os.system("cp gas_temperature.inp " + filename2)
+            _copy("gas_temperature.inp", filename2)
             # the ratio g2d grid
             if os.path.exists('ratio_g2d_grid.dat'):
                 filename3 = "ratio_g2d_grid_GS_" + "final_before_dustset.dat"
-                os.system("cp ratio_g2d_grid.dat " + filename3)
+                _copy("ratio_g2d_grid.dat", filename3)
 
             logger.info('the files for this iteration are saved as\n%s\n%s\n%s'%(filename0, filename1, filename2))
             if os.path.exists('ratio_g2d_grid.dat'):
                 logger.info('%s is also saved'%(filename3))
             
             # move the new files as the input
-            os.system('mv dust_density_settled.new dust_density.inp')
-            os.system("mv ratio_g2d_grid.new ratio_g2d_grid.dat")
+            _move("dust_density_settled.new", "dust_density.inp")
+            _move("ratio_g2d_grid.new", "ratio_g2d_grid.dat", required=False)
             
             # then we need to do the thermal calculation again to get the new dust Temperature
             # os.system("radmc3d mctherm")
@@ -485,17 +527,17 @@ def runmodel(mint, test_alliteration=False):
         #
         # the dust density for the previous iteration
         filename0 = "dust_density_mdust_VHSE_" + iter_label + "_before_fragordrift.dat"
-        os.system("cp dust_density.inp " + filename0)
+        _copy("dust_density.inp", filename0)
         # the dust temperature for the previous iteration
         filename1 = "dust_temperature_mdust_VHSE_" + iter_label + "_before_fragordrift.dat"
-        os.system("cp dust_temperature.dat " + filename1)
+        _copy("dust_temperature.dat", filename1)
         # the gas temperature for the previous iteration
         filename2 = "gas_temperature_mdust_VHSE_" + iter_label + "_before_fragordrift.inp"
-        os.system("cp gas_temperature.inp " + filename2)
+        _copy("gas_temperature.inp", filename2)
         # the ratio g2d grid
         if os.path.exists('ratio_g2d_grid.dat'):
             filename3 = "ratio_g2d_grid_VHSE_" + iter_label + "_before_fragordrift.dat"
-            os.system("cp ratio_g2d_grid.dat " + filename3)
+            _copy("ratio_g2d_grid.dat", filename3)
 
         logger.info('the files for this iteration are saved as\n%s\n%s\n%s'%(filename0, filename1, filename2))
         if os.path.exists('ratio_g2d_grid.dat'):
@@ -511,8 +553,8 @@ def runmodel(mint, test_alliteration=False):
                             bool_dust_radial_drifting_set=mint.bool_dust_radial_drifting)
         
         # move the new files as the input
-        os.system("mv dust_density.new dust_density.inp")
-        os.system("mv ratio_g2d_grid.new ratio_g2d_grid.dat")
+        _move("dust_density.new", "dust_density.inp")
+        _move("ratio_g2d_grid.new", "ratio_g2d_grid.dat", required=False)
         
         # then we need to do the thermal calculation again to get the new dust Temperature
         # os.system("radmc3d mctherm")
@@ -527,21 +569,21 @@ def runmodel(mint, test_alliteration=False):
         
         # the dust density for the previous iteration
         filename0 = "dust_density_mdust_VHSE_" + "final_before_addrim.dat"
-        os.system("cp dust_density.inp " + filename0)
+        _copy("dust_density.inp", filename0)
         # the dust temperature for the previous iteration
         filename1 = "dust_temperature_mdust_VHSE_" + "final_before_addrim.dat"
-        os.system("cp dust_temperature.dat " + filename1)
+        _copy("dust_temperature.dat", filename1)
         # the gas temperature for the previous iteration
         filename2 = "gas_temperature_mdust_VHSE_" + "final_before_addrim.inp"
-        os.system("cp gas_temperature.inp " + filename2)
+        _copy("gas_temperature.inp", filename2)
         # the ratio g2d grid
         if os.path.exists('ratio_g2d_grid.dat'):
             filename3 = "ratio_g2d_grid_VHSE_" + "final_before_addrim.dat"
-            os.system("cp ratio_g2d_grid.dat " + filename3)
+            _copy("ratio_g2d_grid.dat", filename3)
         
         # move the new files as the input
-        os.system('cp dust_add_rim.new dust_density.inp')
-        os.system("mv ratio_g2d_grid.new ratio_g2d_grid.dat")
+        _copy("dust_add_rim.new", "dust_density.inp", required=True)
+        _move("ratio_g2d_grid.new", "ratio_g2d_grid.dat", required=False)
         
         # get the new thermal structure
         # os.system("radmc3d mctherm")
@@ -551,17 +593,17 @@ def runmodel(mint, test_alliteration=False):
         #
         # Compute the sed
         #
-        os.system(command_sed)
+        dd.run_radmc3d(command_sed)
         #
         filename = "spectrum_VHSE_final.out"
-        os.system("cp spectrum.out " + filename)
+        _copy("spectrum.out", filename, required=True)
     
     elif mint.bool_SED & mint.bool_dust_settling & proceed_code:
         # Compute the sed
-        os.system(command_sed)
+        dd.run_radmc3d(command_sed)
         #
         filename = "spectrum_GS_settled.out"
-        os.system("cp spectrum.out " + filename)
+        _copy("spectrum.out", filename, required=True)
 
     #
     # After the above computation, save for chemical network
@@ -575,7 +617,8 @@ def runmodel(mint, test_alliteration=False):
         # G0Hab_set = 3.439e+10 # this was what was used
         # G0Hab_set = 1.0e11 # this is the one that could give G0Hab_1AU = 1e7 (actually G0Hab_set at 2.5Rsolar is 7.4e10)
         
-        dd.runchemistry(mint, chem_code_dir=mint.chem_code_dir, G0Hab_set=para.G0Hab_set) 
+        dd.runchemistry(mint, chem_code_dir=mint.chem_code_dir, G0Hab_set=para.G0Hab_set,
+                       chem_bin_dir=getattr(mint, 'chem_bin_dir', None))
         # , bool_save_allab=True) # NOTE:now the bool_save_allab is abandonded. All the chemistry is saving all ab files inside the mint.file_dir
 
         """
@@ -650,7 +693,7 @@ def runmodel(mint, test_alliteration=False):
             # but now we are also going to record the name of the chemical_network we just ran so that we do not mess up with the anything
             src = os.path.join(mint.file_dir, 'chemistry')
             # dst = os.path.join(mint.file_dir, f'chemistry-{os.path.basename(mint.chem_code_dir)}')
-            dst_base = os.path.join(mint.file_dir, f'chemistry-{os.path.basename(mint.chem_code_dir)}')
+            dst_base = os.path.join(mint.file_dir, f'chemistry-{os.path.basename(os.path.normpath(mint.chem_code_dir))}')
             dst = dst_base
 
             # If destination exists, append timestamp until unique

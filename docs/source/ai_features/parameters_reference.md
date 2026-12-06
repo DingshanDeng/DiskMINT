@@ -132,4 +132,5 @@ These are attributes of the `Mint` object set in the run script, not in the CSV:
 | `bool_dust_settling` | `True` | Apply Dubrulle dust settling within the VHSE loop. |
 | `bool_chemistry` | `True` | Run the reduced chemical network after VHSE. |
 | `bool_savemodel` | `True` | Copy final model files to `chemical_save_dir/chemical_save_name/`. |
-| `chem_code_dir` | auto | Path to the compiled chemistry binary directory. Set via `DISKMINT_BIN_DIR` or automatically resolved. |
+| `chem_code_dir` | `'reducedRGH22'` | Chemistry network: a shipped name (`reducedRGH22`, `with_CO2_ice`, `without_CO2_ice`) or the path to your own network folder (containing `data/chem/`). |
+| `chem_bin_dir` | `None` | Folder with the compiled `disk_main`/`disk_extract`. `None` = search the PATH, then the source tree's `chemistry/bin`. Also set by `DISKMINT_BIN_DIR`. |

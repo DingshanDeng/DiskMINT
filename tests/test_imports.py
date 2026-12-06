@@ -36,3 +36,19 @@ def test_public_constants_kept():
                  "year", "day", "hour"):
         assert hasattr(const, name), name
     assert const.GG == const.gg
+
+
+def test_no_undefined_names():
+    """B17: pyflakes found NameErrors in rarely used paths; keep the package free of them."""
+    import glob
+    import os
+    pyflakes_api = pytest.importorskip("pyflakes.api")
+    from pyflakes.reporter import Reporter
+    import io
+    import diskmint
+    pkg = os.path.dirname(diskmint.__file__)
+    out = io.StringIO()
+    for path in sorted(glob.glob(os.path.join(pkg, "**", "*.py"), recursive=True)):
+        pyflakes_api.checkPath(path, Reporter(out, io.StringIO()))
+    undefined = [l for l in out.getvalue().splitlines() if "undefined name" in l]
+    assert undefined == []

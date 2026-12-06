@@ -14,6 +14,7 @@ import copy
 import logging
 import os
 import shutil
+import shlex
 import subprocess
 import time
 
@@ -22,6 +23,7 @@ import scipy.optimize
 from scipy import interpolate
 from scipy.optimize import curve_fit
 
+from .errors import ChemistryError, RADMC3DError
 from . import constants as const
 from . import dustopac
 from . import modelgrid
@@ -266,7 +268,7 @@ def place_ratio_g2d(ratio_g2d, shape=None,
 
         if shape == None:
             nr, nz, nphi = len(rc_cyl), len(zrc_cyl), len(phic)
-            shape = tuple(np.array([nr, ntheta, nphi]))
+            shape = tuple(np.array([nr, nz, nphi]))
 
         if ratio_g2d.shape == shape:
             logger.info('the shape of set up ratio_g2d matches with the sigmad,\nthus using the pre-set ratio g2d grid')
@@ -1065,7 +1067,7 @@ def problem_setup(mint):
     rhodust_a = place_rhodust_all(mint, rhodust_input)
     # make a copy of the problem setup in my style
     rhodust_probset_flat = rhodust_a.ravel(order='F')
-    with open('rhodust_probset.inp', 'w') as f:
+    with open(os.path.join(mint.file_dir, 'rhodust_probset.inp'), 'w') as f:
         f.write('1\n')                      # Format number
         f.write(f'{mint.nr}\n')             # e.g., number of r
         f.write(f'{mint.ntheta}\n')         # e.g., number of theta
@@ -2201,6 +2203,30 @@ def set_dusttemp_at_midplane(mint, dustdens, Tdust, wav=1330, tau_threshold=1000
     return Tdust_new
 
 
+def run_radmc3d(command, cwd=None):
+    """
+    Run a RADMC-3D command (e.g. ``'radmc3d mctherm'``) and raise if it fails.
+
+    Args:
+        command (str): the command line.
+        cwd (str or None): directory to run in (default: the current one).
+
+    Raises:
+        RADMC3DError: if the command cannot be started or exits non-zero.
+    """
+    if not isinstance(command, str):
+        raise TypeError("The 'command' parameter must be a string.")
+    args = shlex.split(command)
+    try:
+        result = subprocess.run(args, cwd=cwd)
+    except OSError as e:
+        raise RADMC3DError(f"Could not run '{command}': {e}. Is radmc3d installed and on the PATH?") from e
+    if result.returncode != 0:
+        raise RADMC3DError(f"Command '{command}' failed with exit status {result.returncode} "
+                           f"(in {cwd or os.getcwd()}). See the RADMC-3D output above.")
+    return result.returncode
+
+
 def get_new_dust_temperature(mint, bool_clean_dusttemp_midplane=True, command='radmc3d mctherm'):
     """
     Calculates and updates the dust temperature by running RADMC-3D's Monte Carlo thermal simulation and optionally cleans up noise in the midplane.
@@ -2239,7 +2265,7 @@ def get_new_dust_temperature(mint, bool_clean_dusttemp_midplane=True, command='r
 
     Raises:
         FileNotFoundError: If the RADMC-3D output files (`dust_density.inp`, `dust_temperature.dat`) are not found.
-        RuntimeError: If the RADMC-3D command execution fails.
+        RADMC3DError: If the RADMC-3D command fails or writes no dust_temperature.dat.
         AttributeError: If the `mint` object lacks required attributes such as `dust_spec_nr` or `fracs`.
         ValueError: If the shapes of the temperature arrays do not match expected dimensions.
 
@@ -2253,60 +2279,48 @@ def get_new_dust_temperature(mint, bool_clean_dusttemp_midplane=True, command='r
             print("An error occurred while updating dust temperature.")
         ```
     """
-    try:
-        # Run RADMC-3D Monte Carlo Thermal Simulation
-        if isinstance(command, str):
-            command_status = os.system(command)
-            if command_status != 0:
-                raise RuntimeError(f"Command '{command}' failed with status {command_status}.")
-        else:
-            raise TypeError("The 'command' parameter must be a string.")
+    # Run RADMC-3D Monte Carlo Thermal Simulation (raises RADMC3DError on failure)
+    run_radmc3d(command)
+    if not os.path.isfile('dust_temperature.dat'):
+        raise RADMC3DError(f"'{command}' finished but wrote no dust_temperature.dat in {os.getcwd()}.")
 
-        # Optional: Clean noise in the midplane of the dust temperature
-        if bool_clean_dusttemp_midplane:
-            # Read dust temperature and density data from RADMC-3D output
-            try:
-                dustdens = modelgrid.readData(dtemp=True, ddens=True) # , binary=False)
-            except FileNotFoundError as e:
-                raise FileNotFoundError("Required RADMC-3D output files not found.") from e
+    # Optional: Clean noise in the midplane of the dust temperature
+    if bool_clean_dusttemp_midplane:
+        # Read dust temperature and density data from RADMC-3D output
+        try:
+            dustdens = modelgrid.readData(dtemp=True, ddens=True) # , binary=False)
+        except FileNotFoundError as e:
+            raise FileNotFoundError("Required RADMC-3D output files not found.") from e
 
-            # Copy original dust temperature data
-            Tdust = dustdens.dusttemp.copy()
+        # Copy original dust temperature data
+        Tdust = dustdens.dusttemp.copy()
 
-            # Clean the dust temperature at the midplane
-            Tdust_new = set_dusttemp_at_midplane(mint, dustdens, Tdust)
+        # Clean the dust temperature at the midplane
+        Tdust_new = set_dusttemp_at_midplane(mint, dustdens, Tdust)
 
-            # Backup the original dust_temperature.dat file
-            backup_command = 'mv dust_temperature.dat dust_temperature_originalmidplane.dat'
-            backup_status = os.system(backup_command)
-            if backup_status != 0:
-                raise RuntimeError(f"Failed to backup dust_temperature.dat with status {backup_status}.")
+        # Backup the original dust_temperature.dat file
+        os.replace('dust_temperature.dat', 'dust_temperature_originalmidplane.dat')
 
-            # Retrieve dimensions from the dust temperature array
-            nr, ntheta, nphi, nrspec = Tdust.shape
+        # Retrieve dimensions from the dust temperature array
+        nr, ntheta, nphi, nrspec = Tdust.shape
 
-            # Write the cleaned dust temperature data to a new dust_temperature.dat file
-            try:
-                with open('dust_temperature.dat', 'w') as f:
-                    f.write('1\n')  # Format number
-                    f.write(f"{nr * ntheta * nphi}\n")  # Number of cells
-                    f.write(f"{nrspec}\n")  # Number of dust species
+        # Write the cleaned dust temperature data to a new dust_temperature.dat file
+        try:
+            with open('dust_temperature.dat', 'w') as f:
+                f.write('1\n')  # Format number
+                f.write(f"{nr * ntheta * nphi}\n")  # Number of cells
+                f.write(f"{nrspec}\n")  # Number of dust species
 
-                    for i in range(nrspec):
-                        # Flatten the 3D dust temperature array for the current species in Fortran order
-                        data = Tdust_new[:, :, :, i].ravel(order='F')
-                        # Write the flattened data to the file with scientific notation
-                        np.savetxt(f, data, fmt="%13.6e")
-                        f.write('\n')  # Ensure separation between species
-            except IOError as e:
-                raise IOError("Failed to write the cleaned dust_temperature.dat file.") from e
+                for i in range(nrspec):
+                    # Flatten the 3D dust temperature array for the current species in Fortran order
+                    data = Tdust_new[:, :, :, i].ravel(order='F')
+                    # Write the flattened data to the file with scientific notation
+                    np.savetxt(f, data, fmt="%13.6e")
+                    f.write('\n')  # Ensure separation between species
+        except IOError as e:
+            raise IOError("Failed to write the cleaned dust_temperature.dat file.") from e
 
-        return 1
-
-    except Exception as e:
-        # Handle unexpected exceptions and provide informative error messages
-        logger.error(f"Error in get_new_dust_temperature: {e}")
-        return 0
+    return 1
 
 
 def smooth_gas_temp(rc, thetac, Tg_init, nr_regridr=0.2, verbose=False):
@@ -2385,6 +2399,18 @@ def smooth_gas_temp(rc, thetac, Tg_init, nr_regridr=0.2, verbose=False):
     # Tg_f_all_nRG = Tg_f_all.copy()
     Tg_f_all = interpolate.griddata((rq_new.flatten(), zr_q_new.flatten()), grid_zt.flatten(), (r_q, zr_q),
                                     method='linear')
+
+    # B3: logspace round-off can put rc_new[-1] ~1e-13 inside max(rc); the
+    # whole outermost ring is then outside the interpolation hull and comes
+    # back NaN. Those cells keep their unsmoothed value. (The grid end points
+    # are deliberately not pinned: that would change other grids in the last
+    # bits, and the Monte Carlo turns last-bit changes into noise-level
+    # differences, breaking bit-for-bit reproduction of earlier runs.)
+    bad = ~np.isfinite(Tg_f_all)
+    if bad.any():
+        logger.warning(f'smooth_gas_temp: {int(bad.sum())} cells could not be smoothed; '
+                       'kept their unsmoothed temperature')
+        Tg_f_all[bad] = np.asarray(Tg_init)[bad]
 
     if verbose:
         logger.info('smoothed T')
@@ -2493,7 +2519,7 @@ def solve_gastemp(mint, dustdens, Tdust,
                 try: 
                     Tgas[i, j, 0] = scipy.optimize.bisect(func_Tgas, 2.7, Tdmax_here, args=(nrspec, Tdust[i, j, 0, :], ndsd_t))
                     
-                except:
+                except ValueError:
                     logger.info(Tdmax_here)
                     logger.info(Tdust[i,j,0,:])
                     logger.info(ndsd_t)
@@ -3064,7 +3090,13 @@ def fill_nan_in_2d_array_inlog(array, method='1D', method_interpolate='linear', 
 
         # Interpolate NaN values along the first dimension (rows for each column)
         array_filled = array.copy()
+        # a column with no valid value at all cannot be interpolated (np.interp
+        # fails on an empty sample); it is copied from the nearest valid column
+        # afterwards (B2)
+        all_nan_cols = np.where(~valid_mask.any(axis=0))[0]
         for col in range(array.shape[1]):  # Loop over each column
+            if col in all_nan_cols:
+                continue
             # Get the current column
             column = array[:, col]
             
@@ -3079,6 +3111,17 @@ def fill_nan_in_2d_array_inlog(array, method='1D', method_interpolate='linear', 
                     np.arange(len(column))[valid_mask],  # x-coordinates of valid values
                     column[valid_mask]              # Corresponding valid values
                 )
+
+        if len(all_nan_cols) > 0:
+            good_cols = np.setdiff1d(np.arange(array.shape[1]), all_nan_cols)
+            if len(good_cols) == 0:
+                logger.warning('fill_nan_in_2d_array_inlog: the array has no valid value; returned unchanged')
+            else:
+                for col in all_nan_cols:
+                    nearest = good_cols[np.argmin(np.abs(good_cols - col))]
+                    array_filled[:, col] = array_filled[:, nearest]
+                logger.warning(f'fill_nan_in_2d_array_inlog: {len(all_nan_cols)} all-NaN column(s) '
+                               f'{all_nan_cols.tolist()} filled from the nearest valid column')
         
     # elif method == '2D':
     else:
@@ -3242,196 +3285,6 @@ def set_dust_settling_cyl(mint, qq_cyl, visc_alpha, rr_cyl, zrr_cyl, rhogas_cyl_
         rhodust_cyl_settled_norm[:, :, 0, i_dust] = rhodust_cyl_settled_idust[:, :, 0] * norm_factor[:, np.newaxis, 0]
     
     return rhodust_cyl_settled_norm
-
-
-def set_dust_settling_cyl_vert_isothermal(mint, qq_cyl, visc_alpha, nrspec, rr_cyl, zrr_cyl, rhogas_cyl_new_norm, Tgas_cyl_old, rhodust_cyl_input=[], rhodust_cyl_probset=None, verbose=False):
-    """ 
-    **NOTE** (Developing)
-    Solve the dust settling in the cylindrical coordinate
-    This will be a subroutine in the get new dust density since it
-    needs to be done in the cylindrical coordinate
-    
-    This method assume that the disk is vertically isothermal
-    
-    Args:
-        mint (object): The DiskMINT model object containing the parameters and data.
-        qq_cyl: 2d meshgrid consisting with information of radius (r) and height/radius (z/r) in cylindrical coordinates
-        visc_alpha: the parameter describing the efficiency of the dust settling
-        verbose (bool): whether to print out for debugging
-        
-    Returns:
-        rhodust_cyl_new_settled_norm: the array with the shape of (nr, nz, ndust), describes the rhodust in cylindrical coordinate of how much dust is settled
-    """
-    
-    para = mint.parameters
-    
-    rr_cyl  = qq_cyl[0]
-    zrr_cyl = qq_cyl[1]
-    zz_cyl  = zrr_cyl * rr_cyl
-
-    #
-    # 1. calculate the pre factors for the dust grains.
-    #
-    # find out the mid-plane scale height (this is the minimum settling z)
-    # Tgas_cyl_midplane_old = np.zeros(Tgas_cyl_old.shape)
-    # Tgas_cyl_midplane_old[:,:,0] = np.repeat(Tgas_cyl_old[:,-1,:],int(Tgas_cyl_old.shape[1]),axis=1)
-    hp = np.sqrt(const.kk / (const.mu*const.GG*para.mstar)) \
-    * np.sqrt(Tgas_cyl_old[:,:,:] * (rr_cyl**2+zz_cyl**2)**(3/2))
-    # print('hp shape ', hp.shape)
-    
-    hp_midplane = np.zeros(hp.shape)
-    hp_midplane[:,:,0] = np.repeat(hp[:, -1, :], int(hp.shape[1]), axis = 1)
-    
-    the_shape = Tgas_cyl_old.shape
-    if rhodust_cyl_input == []:
-        rhodust_cyl = np.ones([the_shape[0], the_shape[1], the_shape[2], nrspec])
-    else:
-        rhodust_cyl = rhodust_cyl_input
-    
-    fac_rhogas_int = _trapz(-rhogas_cyl_new_norm[:, :, 0], zz_cyl[:, :, 0], axis=1)
-    
-    stokes = np.zeros(rhodust_cyl.shape)
-    zmax_all = np.zeros(rhodust_cyl.shape)
-    # zmax_all_notwithhp = np.zeros(rhodust_cyl.shape)
-    d2g = np.zeros(rhodust_cyl.shape)
-    d2g_settled = np.zeros(rhodust_cyl.shape)
-    rhodust_cyl_non_settled = np.zeros(rhodust_cyl.shape)
-    rhodust_cyl_settled = np.zeros(rhodust_cyl.shape)
-    rhodust_cyl_settled_normed = np.zeros(rhodust_cyl.shape)
-    
-    rhobulk = np.ones(nrspec) * para.rhobulk
-    
-    for i_dust in range(nrspec):
-    # for i_dust in [0, 1]:
-        logger.info('calculate stokes number for species # %i' % i_dust)
-    
-        #
-        # 2. calculate the Stokes numbers
-        # here the a_ave is in the unit of cm
-        #
-        fac1 = mint.a_ave[i_dust] * rhobulk[i_dust] # rhodust[:, :, 0, i_dust]
-        fac2 = hp * rhogas_cyl_new_norm[:, :, :] # * 2 * np.pi
-        stokes_i = fac1/fac2
-        stokes[:, :, :, i_dust] = stokes_i
-        
-        # if verbose:
-        #     print('stokes for dust #%i'%(i_dust))
-        #     print(stokes[0:20, -1, 0, i_dust])
-        #     # print(stokes)
-        #     # print(stokes.shape)
-
-        # set the zmax accordingly for each dust grain
-        # ref. Estrada+2016
-        # zmax_i = hp/ \
-        #          np.sqrt(1.0 \
-        #          + stokes_i*(1.0 + stokes_i**2)/visc_alpha)
-        zmax_i = hp/\
-                 np.sqrt(1.0 + stokes_i/visc_alpha)
-        
-        # if verbose:
-        #     print('zmax for dust #%i'%(i_dust))
-        #     print(zmax_i[0:20, -1, 0])
-        #     # print(zmax_i)
-
-        zmax_i[np.isnan(zmax_i)] = 0.0
-
-        # print('zmax_i shape ', zmax_i.shape)
-        for i_coord in range(zmax_i.shape[0]):
-            for j_coord in range(zmax_i.shape[1]):
-                i_coord, j_coord = int(i_coord), int(j_coord)
-
-                # print(hp[i_coord, j_coord])
-                # print(zmax_i[i_coord, j_coord])
-
-                # zmax_all[i_coord, j_coord, 0, i_dust] = \
-                #     np.max([hp_midplane[i_coord, j_coord, 0], zmax_i[i_coord, j_coord, 0]])
-                """
-                **NOTE**
-                this is to prevent the large grains collapse to inf thin layer
-                """
-                zmax_all[i_coord, j_coord, 0, i_dust] = \
-                    np.max([hp_midplane[i_coord, j_coord, 0], zmax_i[i_coord, j_coord, 0]])
-                
-                # zmax_all_notwithhp[i_coord, j_coord, 0, i_dust] =\
-                #     zmax_i[i_coord, j_coord, 0]
-        
-        # if verbose:
-        #     print('hpmid for dust #%i'%(i_dust))
-        #     print(hp_midplane[0:20, -1, 0])
-            
-        #     print('max(hpmid, zmax) for dust #%i'%(i_dust))
-        #     print(zmax_all[0:20, -1, 0, i_dust])
-        
-        # set up the d2g before the settling
-        """
-        **NOTE**
-        Here we distribute the d2g from a constant value everytime
-        and re-distribute the dust grains to new positions accordingly.
-        
-        (we ignored the original d2g calculated from the last iteration)
-        """
-        # d2g[:, :, 0, i_dust] = rhodust[:, :, 0, i_dust] / rhogas_cyl_new_norm[:, :, 0]
-        if rhodust_cyl_input == []:
-            rhodust_cyl_non_settled[:, :, :, i_dust] = mint.fracs[i_dust] * (rhogas_cyl_new_norm[:, :, :]/mint.ratio_g2d_global)
-        else:
-            rhodust_cyl_non_settled[:, :, :, i_dust] = rhodust_cyl_input[:, :, :, i_dust]
-        
-        
-        #
-        # 3. distribute the dust grains for different sizes
-        #
-
-        # calculate new eps (d2g ratio)
-        # d2g = rhodust / rhogas
-        
-        fac_rhodust_int = _trapz(-rhodust_cyl_non_settled[:, :, 0, i_dust], zz_cyl[:, :, 0], axis=1)
-        f = fac_rhodust_int/fac_rhogas_int # sigmadust[i_dust] / sigmagas
-        d2g_settled[:, :, 0, i_dust] = f[:, np.newaxis] * (1.0 - hp[:, :, 0] / zmax_all[:, :, 0, i_dust])**2.0
-        
-        # calculate new dust mass density = rho_gas * d2g
-        rhodust_cyl_settled[:, :, :, i_dust] = \
-            d2g_settled[:, :, :, i_dust] * rhogas_cyl_new_norm[:, :, :]
-        rhodust_cyl_settled[np.isnan(rhodust_cyl_settled)] = 0.
-        
-        
-        #
-        # 4. rescale the density distribution
-        #
-        # Here I deciede to ignore the original d2g calculated from the last iteration
-        # so the dust settling is just based on the d2g in each iteration
-    
-    # for i_dust in range(nrspec):
-    
-        # do renormalization in cylindrical coordinate to capture the real surface density
-        # tmpnew = _trapz(-rhogas_cyl_setup, zz_cyl, axis=1) / _trapz(-rhogas_cyl_new, zz_cyl, axis=1)
-        
-        # Clean up the NaNs
-        rhodust_cyl_non_settled_clean = clean_rhodust_array(mint, rhodust_cyl_non_settled_clean)
-        rhodust_cyl_settled_clean = clean_rhodust_array(mint, rhodust_cyl_settled_clean)
-        
-        # do the integral to normalize the data
-        if rhodust_cyl_probset is None:
-            fac1 = _trapz(-rhodust_cyl_non_settled_clean[:, :, 0, i_dust], zz_cyl[:, :, 0], axis=1)
-        else:
-            fac1 = _trapz(-rhodust_cyl_probset[:, :, 0, i_dust], zz_cyl[:, :, 0], axis=1)
-        fac2 = _trapz(-rhodust_cyl_settled_clean[:, :, 0, i_dust], zz_cyl[:, :, 0], axis=1)
-        tmpnew_dust = fac1 / fac2
-        tmpnew_dust[np.isinf(tmpnew_dust)] = 1.0
-        
-        # if verbose:
-        #     print('tmpnew_dust for dust #%i'%(i_dust))
-        #     print(tmpnew_dust[:20])
-        
-        # rhogas_cyl_new_norm = np.zeros([mint.nr_cyl_insitu, mint.ntheta_cyl_insitu, nphi])
-        for i_r in range(mint.nr_cyl_insitu):
-            # rho_scal = rho_prime * sigma_0 / sigma_prime
-            # rhogas_cyl_new_norm[i_r,:,0] = rhogas_cyl_new[i_r,:,0]*tmpnew[i_r,0]
-            rhodust_cyl_settled_normed[i_r, :, 0, i_dust] = rhodust_cyl_settled[i_r, :, 0, i_dust]*tmpnew_dust[i_r]
-            
-        for i_dust in range(nrspec):
-            rhodust_cyl_settled_normed[:, :, 0, i_dust] = fill_nan_in_2d_array_inlog(rhodust_cyl_settled_normed[:, :, 0, i_dust])
-    
-    return rhodust_cyl_settled_normed
 
 
 def read_in_rhodust(file_name = 'rhodust_probset.inp'):
@@ -3611,6 +3464,7 @@ def set_dust_settling(mint, verbose=False):
     
     """the method assuming vertically isothermal"""
     # visc_alpha = para.visc_alpha 
+    # (removed in v1.8: set_dust_settling_cyl_vert_isothermal, never worked)
     # rhodust_cyl_settled_norm = set_dust_settling_cyl_vert_isothermal(mint, qq_cyl, visc_alpha, nrspec, rr_cyl, zrr_cyl, rhogas_cyl_old, Tgas_cyl_old, rhodust_cyl_input=rhodust_cyl_old, verbose=verbose)
 
     rhodust_sphr_settled_norm = cyl2sph_dust(rc, thetac, phic, rr_cyl, zrr_cyl, rhodust_cyl_settled_norm)
@@ -4698,53 +4552,87 @@ def write_chem_output(mint, chem_code_exe_dir, chem_network_name='reducedRGH22',
     return 1
 
 
-def get_chemistry_paths(chem_code_name_or_path):
-    """
-    Resolves the location of:
-    1. The chemistry data directory (source_dir)
-    2. The binary executables (disk_main, disk_extract)
-    """
-    
-    # --- 1. Resolve Data Directory (chem_code_dir) ---
-    # Current package directory (where this file is)
-    current_pkg_dir = os.path.dirname(os.path.abspath(__file__))
-    
-    # A: Check if it's a full path provided by the user
-    if os.path.isdir(chem_code_name_or_path):
-        chem_dir = chem_code_name_or_path
-        logger.info(f"Using custom chemistry path: {chem_dir}")
-        
-    # B: Check if it's a named internal template (e.g. 'reducedRGH22')
-    # Look in src/diskmint/data/chem/
-    else:
-        internal_path = os.path.join(current_pkg_dir, 'data', 'chem', chem_code_name_or_path)
-        if os.path.isdir(internal_path):
-            chem_dir = internal_path
-            logger.info(f"Using internal chemistry template: {chem_code_name_or_path}")
-        else:
-            raise FileNotFoundError(f"Chemistry setup '{chem_code_name_or_path}' not found.\n"
-                                    f"Checked: {chem_code_name_or_path} (custom) AND {internal_path} (internal)")
+_CHEM_BINARIES = ('disk_main', 'disk_extract')
 
-    # --- 2. Resolve Binaries (disk_main, disk_extract) ---
-    # Search Order:
-    # 1. System PATH (Best for users who added bin to PATH)
-    # 2. 'bin' folder relative to the chem_dir (Legacy Dev Mode: chem/reducedRGH22/../../bin)
-    # 3. 'chemistry/bin' relative to the package root (Fallback)
+
+def _is_binary_dir(path):
+    """True if *path* holds the chemistry binaries but no network data."""
+    return (os.path.isdir(path)
+            and not os.path.isdir(os.path.join(path, 'data', 'chem'))
+            and all(os.path.isfile(os.path.join(path, b)) for b in _CHEM_BINARIES))
+
+
+def get_chemistry_paths(chem_code_name_or_path='reducedRGH22', bin_dir=None):
+    """
+    Resolve the chemistry network folder and the compiled binaries.
+
+    Args:
+        chem_code_name_or_path (str): name of a network shipped with DiskMINT
+            (``src/diskmint/data/chem/<name>``) or the path to a network folder
+            that contains ``data/chem/``.
+        bin_dir (str or None): folder with ``disk_main`` and ``disk_extract``.
+            If given, the binaries must be there. If None, search the PATH,
+            then ``chemistry/bin`` of the source tree.
+
+    Returns:
+        (chem_dir, bin_main, bin_extract): absolute paths.
+
+    Raises:
+        FileNotFoundError: if the network or a binary cannot be found.
+    """
+    current_pkg_dir = os.path.dirname(os.path.abspath(__file__))
+
+    # --- 1. network folder ---
+    # Before v1.8 the default chem_code_dir was the binary folder chemistry/bin
+    # (and DISKMINT_BIN_DIR set it). Accept that, with a warning.
+    if _is_binary_dir(chem_code_name_or_path):
+        logger.warning(
+            f"[DiskMINT Warning] chem_code_dir = {chem_code_name_or_path} is a binary folder, "
+            "not a chemistry network. Using it as chem_bin_dir and the network 'reducedRGH22'. "
+            "Set mint.chem_bin_dir for the binaries and mint.chem_code_dir for the network.")
+        if bin_dir is None:
+            bin_dir = chem_code_name_or_path
+        chem_code_name_or_path = 'reducedRGH22'
+
+    internal_path = os.path.join(current_pkg_dir, 'data', 'chem', chem_code_name_or_path)
+    if os.path.isdir(chem_code_name_or_path):
+        chem_dir = os.path.abspath(chem_code_name_or_path)
+        logger.info(f"Using custom chemistry path: {chem_dir}")
+    elif os.path.isdir(internal_path):
+        chem_dir = internal_path
+        logger.info(f"Using internal chemistry template: {chem_code_name_or_path}")
+    elif os.path.isdir(os.path.join(current_pkg_dir, 'data', 'chem',
+                                    os.path.basename(os.path.normpath(chem_code_name_or_path)))):
+        # v1.7 scripts use <repo>/chemistry/<network>; that copy was removed in
+        # v1.8 (identical to the shipped one in src/diskmint/data/chem)
+        name = os.path.basename(os.path.normpath(chem_code_name_or_path))
+        chem_dir = os.path.join(current_pkg_dir, 'data', 'chem', name)
+        logger.warning(f"[DiskMINT Warning] {chem_code_name_or_path} does not exist; using the "
+                       f"network '{name}' shipped with DiskMINT. Set chem_code_dir = '{name}'.")
+    else:
+        raise FileNotFoundError(f"Chemistry setup '{chem_code_name_or_path}' not found.\n"
+                                f"Checked: {chem_code_name_or_path} (custom) AND {internal_path} (internal)")
+
+    # --- 2. binaries ---
+    if bin_dir is not None:
+        missing = [b for b in _CHEM_BINARIES if not os.path.isfile(os.path.join(bin_dir, b))]
+        if missing:
+            raise FileNotFoundError(
+                f"chem_bin_dir = {bin_dir} does not contain {', '.join(missing)}. "
+                "Compile the chemistry code (make install) or fix chem_bin_dir / DISKMINT_BIN_DIR.")
+        bin_dir = os.path.abspath(bin_dir)
+        return chem_dir, os.path.join(bin_dir, 'disk_main'), os.path.join(bin_dir, 'disk_extract')
 
     def find_binary(binary_name):
-        # A: Check System PATH
         path_in_env = shutil.which(binary_name)
         if path_in_env:
             return path_in_env
-            
-        # Define Fallback Locations
         fallbacks = [
-            # Legacy: If chem_dir is '.../chemistry/reducedRGH22', look in '.../chemistry/bin'
+            # a network inside a source tree: .../chemistry/<net>/../../bin (legacy layout)
             os.path.abspath(os.path.join(chem_dir, '..', '..', 'bin', binary_name)),
-            # Internal: If running from source, maybe in root/chemistry/bin
-            os.path.abspath(os.path.join(current_pkg_dir, '..', '..', 'chemistry', 'bin', binary_name))
+            # running from the source tree: root/chemistry/bin
+            os.path.abspath(os.path.join(current_pkg_dir, '..', '..', 'chemistry', 'bin', binary_name)),
         ]
-        
         for p in fallbacks:
             if os.path.isfile(p):
                 return p
@@ -4755,23 +4643,26 @@ def get_chemistry_paths(chem_code_name_or_path):
 
     if not bin_main or not bin_extract:
         logger.error("[DiskMINT Error] Could not find Fortran binaries 'disk_main' or 'disk_extract'.")
-        logger.info("Please ensure they are compiled and added to your PATH.")
-        logger.info("Example: export PATH=$PATH:/path/to/diskmint/chemistry/bin")
+        logger.info("Please ensure they are compiled and added to your PATH,")
+        logger.info("or set mint.chem_bin_dir (or the environment variable DISKMINT_BIN_DIR).")
         raise FileNotFoundError("Missing Fortran Binaries")
 
     return chem_dir, bin_main, bin_extract
 
 
-def runchemistry(mint, chem_code_dir, G0Hab_set=0.0, bool_save_allab=False, verbose=True):
+def runchemistry(mint, chem_code_dir, G0Hab_set=0.0, bool_save_allab=False, verbose=True,
+                 chem_bin_dir=None):
     """
     Run the chemical network of the DiskMINT model.
 
     Args:
         mint (object): The DiskMINT model object containing the data and parameters to be saved.
-        chem_code_dir (str): where the chemistry code is put
+        chem_code_dir (str): network name (e.g. 'reducedRGH22') or path to a network folder
         G0Hab_set (float): The G0 at the stellar surface in Habing units (optional).
         bool_save_allab (bool): Whether to save all abundance outputs to the chemistry data directory.
         verbose (bool): If true, printout some texts for debuggin and monitoring
+        chem_bin_dir (str or None): folder with disk_main/disk_extract; None = search
+            (see get_chemistry_paths)
     """
     
     # Absolute paths and working directories
@@ -4795,7 +4686,7 @@ def runchemistry(mint, chem_code_dir, G0Hab_set=0.0, bool_save_allab=False, verb
     
     # 1. Get all paths using the new helper
     # Defaults to 'reducedRGH22' if user passes nothing
-    real_chem_dir, bin_main, bin_extract = get_chemistry_paths(chem_code_dir)
+    real_chem_dir, bin_main, bin_extract = get_chemistry_paths(chem_code_dir, bin_dir=chem_bin_dir)
     
     # 2. Update source_dir logic
     # (Previously you joined 'data/chem', make sure this matches your new structure)
@@ -4847,11 +4738,15 @@ def runchemistry(mint, chem_code_dir, G0Hab_set=0.0, bool_save_allab=False, verb
         logger.info(f'Elapsed = {time0 / 3600.0:.2f} HOURS')
         logger.info('--------------------')
 
-    # Run Fortran chemistry code
-    # subprocess.run([fortran_executable_disk_main])
-    # subprocess.run([fortran_executable_disk_extract])
-    subprocess.run([bin_main])
-    subprocess.run([bin_extract])
+    # Run Fortran chemistry code; go back to the model folder even if it fails
+    try:
+        for exe in (bin_main, bin_extract):
+            result = subprocess.run([exe], cwd=chem_code_exe_dir)
+            if result.returncode != 0:
+                raise ChemistryError(f"{exe} failed with exit status {result.returncode} "
+                                     f"(in {chem_code_exe_dir}). See its output above.")
+    finally:
+        os.chdir(radmc_data_dir)
 
     # Output timing info
     if verbose:
@@ -4863,7 +4758,7 @@ def runchemistry(mint, chem_code_dir, G0Hab_set=0.0, bool_save_allab=False, verb
         logger.info('--------------------')
 
     # Write chemical network output
-    write_chem_output(mint, chem_code_exe_dir, chem_network_name=os.path.basename(chem_code_dir), bool_save_allab=bool_save_allab)
+    write_chem_output(mint, chem_code_exe_dir, chem_network_name=os.path.basename(os.path.normpath(real_chem_dir)), bool_save_allab=bool_save_allab)
 
     # Return to original working directory
     os.chdir(radmc_data_dir)

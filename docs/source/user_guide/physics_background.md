@@ -19,9 +19,9 @@ DiskMINT solves for a self-consistent 2D disk structure by iterating between two
 
    where $P = \rho_\mathrm{gas} c_s^2$ with the local isothermal sound speed $c_s = \sqrt{k_B T / \mu m_H}$.
 
-The loop runs until the relative change in gas density between iterations falls below 5 % (`delta_rho/rho < 0.05`), or until `n_vhse_loop` iterations are reached. Roughly 10–20 iterations are required to converge from a Gaussian initial condition. This calculation will also be coupled with the dust settling step if `bool_dust_settling = True` (see below).
+The loop runs until the largest relative change in gas density between iterations falls below `mint.vhse_criterion` (default 5 %, `delta_rho/rho < 0.05`), or until `n_vhse_loop` iterations are reached. It also stops early when both the mean and the maximum change grow from one iteration to the next (by more than a fraction `mint.vhse_stagnation_tol`, default 0); set `mint.vhse_run_all_iterations = True` to always run all `n_vhse_loop` iterations. Roughly 10–20 iterations are required to converge from a Gaussian initial condition. This calculation will also be coupled with the dust settling step if `bool_dust_settling = True` (see below).
 
-**Relevant parameters:** `n_vhse_loop`, `nphot`, `nthreads`, `nr`, `ntheta`
+**Relevant parameters:** `n_vhse_loop`, `vhse_criterion`, `vhse_stagnation_tol`, `vhse_run_all_iterations`, `nphot`, `nthreads`, `nr`, `ntheta`
 
 **Primary reference:** [Deng et al. (2023), ApJ 954, 165](https://ui.adsabs.harvard.edu/abs/2023ApJ...954..165D)
 

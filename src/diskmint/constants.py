@@ -14,16 +14,16 @@ ls  = 3.8525e33      # Solar luminosity        [erg/s]
 rs  = 6.96e10        # Solar radius            [cm]
 gg  = 6.67408e-8     # Gravitational constant  [cm^3/g/s^2]
 GG  = gg             # alias of gg
-sigma_SB = 5.67e-5   # Stefan-Boltzmann constant
+sigma_SB = 5.670374419e-5  # Stefan-Boltzmann constant [erg/cm^2/K^4/s] (CODATA 2018; was 5.67e-5)
 mp  = 1.6726e-24     # Mass of proton          [g]
 kk  = 1.3807e-16     # Bolzmann's constant     [erg/K]
 mu  = 2.3*mp         # Mean Molecular Weight   [g]
 mu_atom = 1.27*mp    # Mean Atomic Weight      [g]
 hh  = 6.626e-27      # Planck's constant       [erg.s]
-eV  = 1.602e-12      # Electronvolt            [erg]
-clum = 2.998792e10   # The Speed of Light      [cm/s]
-# NOTE: clum, eV and sigma_SB differ slightly from cc, ev and ss below.
-# Both sets are used in the code; unifying them changes results (plan B18).
+eV  = 1.602176634e-12  # Electronvolt          [erg] (CODATA 2018; was 1.602e-12)
+clum = 2.99792458e10  # The Speed of Light      [cm/s] (exact; was 2.998792e10)
+# v1.8 (B18): clum/cc, eV/ev and sigma_SB/ss used to have different values;
+# each pair now has one value (cc, ev, ss below are aliases).
 
 
 # gg = 6.672e-8   # Gravitational constant
@@ -32,10 +32,10 @@ me = 9.1095e-28  # Mass of electron [g]
 # kk = 1.3807e-16  # Bolzmann's constant [erg/K]
 # hh = 6.6262e-27  # Planck's constant [erg.s]
 ee = 4.8032e-10  # Unit charge
-cc = 2.99792458e10  # Light speed [cm/s]
+cc = clum           # Light speed [cm/s]
 st = 6.6524e-25  # Thmpson cross-section [cm^2]
-ss = 5.6703e-5   # Stefan-Boltzmann const [erg/cm^2/K^4/s]
-aa = 7.5657e-15  # 4 * ss / cc
+ss = sigma_SB      # Stefan-Boltzmann const [erg/cm^2/K^4/s]
+aa = 4 * ss / cc   # radiation constant [erg/cm^3/K^4]
 #
 # Gas constants
 #
@@ -43,8 +43,8 @@ muh2 = 2.3000e0   # Mean molecular weight (H2 + He + metals)
 #
 # Alternative units
 #
-ev = 1.6022e-12  # Electronvolt [erg]
-kev = 1.6022e-9   # Kilo electronvolt [erg]
+ev = eV             # Electronvolt [erg]
+kev = 1e3 * eV      # Kilo electronvolt [erg]
 micr = 1e-4        # Micron [cm]
 km = 1e5         # Kilometer [cm]
 angs = 1e-8        # Angstrom [cm]

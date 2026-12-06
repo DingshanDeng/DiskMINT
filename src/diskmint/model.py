@@ -1088,14 +1088,16 @@ class Parameters:
         return 1
 
 class Mint:
-    def __init__(self, parameters, file_dir=os.getcwd()):
+    def __init__(self, parameters, file_dir=None):
         """
         # DiskMINT Model Settings
         """
         # radmc3d running directory
         # currently can only work in this root direcotry
         #  self.file_dir = './'
-        self.file_dir = file_dir 
+        # None = the current directory when the Mint is created. Stored as an
+        # absolute path because runmodel changes into this folder.
+        self.file_dir = os.path.abspath(file_dir if file_dir is not None else os.getcwd())
         #
         # whether to start over from beginning
         # if we only want to change the gas-to-dust ratio
@@ -1123,38 +1125,30 @@ class Mint:
         self.bool_VHSE          = True
         # the number of loops it tries to go through to solve the VHSE
         self.n_vhse_loop        = int(20) 
+        # VHSE convergence: stop when max |delta rho_gas / rho_gas| between two
+        # iterations falls below vhse_criterion
+        self.vhse_criterion     = 0.05
+        # stop early ("stagnation") when both the mean and the max of
+        # delta rho/rho rise above (1 + vhse_stagnation_tol) x the previous
+        # iteration's values. 0 = stop on the first rise (behaviour up to v1.7)
+        self.vhse_stagnation_tol = 0.0
+        # True = ignore both stop rules and run all n_vhse_loop iterations
+        # (was runmodel(test_alliteration=True))
+        self.vhse_run_all_iterations = False
         #
         # whether to run the chemical network
         self.bool_chemistry     = True
         #
-        # where is the executable code for chemical network
-        # """**TODO** put the chemical network to a bin file"""
-        # self.chem_code_dir      = '/home/dingshandeng/github/DiskMINT/chemistry/reducedRGH22/'
+        # chemistry network: the name of a network shipped with DiskMINT
+        # (src/diskmint/data/chem/<name>, e.g. 'reducedRGH22', 'with_CO2_ice',
+        # 'without_CO2_ice') or the full path to your own copy of a network
+        # folder (one that contains data/chem/).
+        self.chem_code_dir      = 'reducedRGH22'
         #
-        # -------------------------------------------------------------
-        # Find Executables (Dynamic Discovery)
-        # -------------------------------------------------------------
-        # Priority 1: Environment Variable (Best for users)
-        if "DISKMINT_BIN_DIR" in os.environ:
-            self.chem_code_dir = os.environ["DISKMINT_BIN_DIR"]
-        
-        # Priority 2: Local Development Fallback
-        # Finds binaries relative to THIS file (model.py)
-        # Structure: root/src/diskmint/model.py -> root/chemistry/bin
-        else:
-            current_dir = os.path.dirname(os.path.abspath(__file__))
-            # Navigate: model.py -> diskmint -> src -> root -> chemistry -> bin
-            dev_bin_path = os.path.abspath(os.path.join(current_dir, '../../chemistry/bin'))
-            self.chem_code_dir = dev_bin_path
-
-        # Debug check
-        if not os.path.exists(self.chem_code_dir):
-            logger.warning(f"[DiskMINT Warning] Binary directory not found at: {self.chem_code_dir}")
-            logger.info("Please set: export DISKMINT_BIN_DIR='/path/to/diskmint/chemistry/bin'")
-            logger.info("Or ensure the development directory structure is intact: so that")
-            logger.info(f"the chemistry binaries can be found at: {self.chem_code_dir}.")
-            logger.info("or the chemistry part is located at `../../chemistry/bin` relative to this model.py file.")
-        
+        # where the compiled chemistry binaries (disk_main, disk_extract) are.
+        # None = search the PATH, then the source tree's chemistry/bin.
+        # The environment variable DISKMINT_BIN_DIR sets it too.
+        self.chem_bin_dir       = os.environ.get("DISKMINT_BIN_DIR") or None
         #
         # whether to save the radmc3d model results in another folder
         self.bool_savemodel     = True

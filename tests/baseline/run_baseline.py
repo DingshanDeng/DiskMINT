@@ -105,6 +105,7 @@ def main():
     Args:
         (command line) --out: output directory (must not exist unless --force).
         (command line) --force: delete an existing output directory first.
+        (command line) --n-vhse-loop: VHSE iterations (default N_VHSE_LOOP).
     Outputs:
         <out>/WARNING_NOT_A_PHYSICAL_MODEL.md  states that the run is a test only
         <out>/data/      RADMC-3D working directory (all model files)
@@ -116,6 +117,8 @@ def main():
     ap.add_argument('--out', required=True, help='output directory')
     ap.add_argument('--force', action='store_true',
                     help='remove the output directory if it exists')
+    ap.add_argument('--n-vhse-loop', type=int, default=N_VHSE_LOOP,
+                    help='VHSE iterations (default %d; use 20 for the converged-VHSE case)' % N_VHSE_LOOP)
     args = ap.parse_args()
 
     out = os.path.abspath(os.path.expanduser(args.out))
@@ -157,7 +160,7 @@ def main():
     mint.bool_MakeDustKappa = True
     mint.bool_SED = True
     mint.bool_VHSE = True
-    mint.n_vhse_loop = N_VHSE_LOOP
+    mint.n_vhse_loop = args.n_vhse_loop
     mint.bool_dust_settling = True
     mint.bool_chemistry = True
     mint.bool_savemodel = True
@@ -174,7 +177,7 @@ def main():
 
     info = {
         'purpose': ('REGRESSION TEST ONLY - not a physical model; VHSE NOT converged '
-                    '(%d iterations, coarse grid, low nphot)' % N_VHSE_LOOP),
+                    '(%d iterations, coarse grid, low nphot)' % args.n_vhse_loop),
         'diskmint_version': getattr(diskmint, '__version__', None),
         'diskmint_path': pkg_dir,
         'diskmint_git': _git_describe(pkg_dir),
@@ -188,7 +191,7 @@ def main():
         'disk_extract': bin_extract,
         'disk_extract_md5': _md5(bin_extract),
         'overrides': OVERRIDES,
-        'n_vhse_loop': N_VHSE_LOOP,
+        'n_vhse_loop': args.n_vhse_loop,
         'started': time.strftime('%Y-%m-%d %H:%M:%S'),
     }
 

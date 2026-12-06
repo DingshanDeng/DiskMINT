@@ -161,11 +161,12 @@ mint = model.Mint(para, file_dir="data/")
 mint.bool_MakeDustKappa = True
 mint.bool_VHSE          = True
 mint.n_vhse_loop        = 20   # number of RT+hydrostatic iterations
+mint.vhse_criterion     = 0.05 # stop when max |delta rho/rho| < this
 mint.bool_chemistry     = True
 mint.bool_savemodel     = True
 mint.chem_code_dir      = "reducedRGH22"   # shipped network; or a full path to your own copy
 
-exe.runmodel(mint, test_alliteration=False)
+exe.runmodel(mint)
 ```
 
 For a complete working example, see `examples/example_diskmint_models/example_RULup/example_model_RULup.py`.

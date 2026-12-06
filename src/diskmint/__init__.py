@@ -11,6 +11,7 @@ from importlib.metadata import version, PackageNotFoundError
 from ._logging import log_to_file, remove_default_handler, set_log_level
 from ._logging import _setup_default_handler
 from . import constants
+from .errors import ChemistryError, DiskMINTError, RADMC3DError
 
 _setup_default_handler()
 
@@ -27,4 +28,5 @@ except PackageNotFoundError:
 __author__ = "Dingshan Deng"
 __copyright__ = "Copyright (C) 2023-2026 Dingshan Deng"
 __all__ = ["constants", "model", "disk_density", "execute", "dustopac", "modelgrid", "garden",
-           "set_log_level", "log_to_file", "remove_default_handler"]
+           "set_log_level", "log_to_file", "remove_default_handler",
+           "DiskMINTError", "RADMC3DError", "ChemistryError"]
