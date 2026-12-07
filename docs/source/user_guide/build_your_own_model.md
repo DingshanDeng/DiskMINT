@@ -122,7 +122,7 @@ If you use two dust compositions, prepare one `dustkappa_{name}_{i}.inp` sequenc
 
 ### Computing your own opacities with optool
 
-DiskMINT can build the opacity files with [optool](https://github.com/cdominik/optool), which you need to install separately. DiskMINT finds it on `PATH`, or through the `DISKMINT_OPTOOL` environment variable.
+DiskMINT can build the opacity files with [optool](https://github.com/cdominik/optool), which you need to install separately. DiskMINT finds it on `PATH`, or through the `DISKMINT_OPTOOL` environment variable. DiskMINT does not bundle optool: it only calls the `optool` program you installed. If you use these opacities in a paper, cite optool ([Dominik, Min & Tazaki 2021, ascl:2104.010](https://ui.adsabs.harvard.edu/abs/2021ascl.soft04010D)), the DIANA opacity paper (Woitke et al. 2016, A&A 586, 103) when using the default materials, and the optical-constant references optool prints.
 
 **Inside a run.** Set both flags, and DiskMINT runs optool for every size bin of every dust population before the model starts:
 

@@ -1,7 +1,10 @@
 """Build RADMC-3D dust opacity files (``dustkappa_<name>_<i>.inp``) with optool.
 
-optool (Dominik, Min & Tazaki 2021, https://github.com/cdominik/optool) is an external program; it is
-found via the ``exe`` argument, then the ``DISKMINT_OPTOOL`` environment variable, then ``PATH``.
+optool (Dominik, Min & Tazaki 2021, https://github.com/cdominik/optool) is an external program that
+users install themselves (MIT license); DiskMINT does not include any optool code, it only builds the
+command line and runs the ``optool`` executable. It is found via the ``exe`` argument, then the
+``DISKMINT_OPTOOL`` environment variable, then ``PATH``. Papers using these opacities should cite optool
+(Dominik, Min & Tazaki 2021, ascl:2104.010) and the optical-constant references it lists.
 
 One file is made per grain-size bin, with the same bin edges DiskMINT uses for the dust populations
 (``np.logspace(log10(amin), log10(amax), nr + 1)``), so the opacities match the ``fracs.inp`` /
