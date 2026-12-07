@@ -29,4 +29,4 @@ __author__ = "Dingshan Deng"
 __copyright__ = "Copyright (C) 2023-2026 Dingshan Deng"
 __all__ = ["constants", "model", "disk_density", "execute", "dustopac", "modelgrid", "garden",
            "set_log_level", "log_to_file", "remove_default_handler",
-           "DiskMINTError", "RADMC3DError", "ChemistryError", "OptoolError", "params", "dust"]
+           "DiskMINTError", "RADMC3DError", "ChemistryError", "OptoolError", "params", "dust", "io"]

@@ -518,6 +518,12 @@ def set_dust_parameters_to_nrdust1(para, amin_set, amax_set, nr_dust_set, pla_se
 
 
 def read_model(chem_save_name, data_dir_init, data_dir_chemical, have_CO2):
+    """
+    SUPERSEDED by ``diskmint.io.read_chemistry`` (DiskMINT v1.8), which finds the files itself and returns
+    2-D (nr, nz) arrays. Kept for old scripts. Returns a DataFrame of the COinitgrid columns plus
+    ``r-chem[cm]``, ``z-chem[cm]``, ``lgX(H2)``, ``lgX(C18O)``; ``have_CO2`` is the network name in the
+    COendgrid file name (True/False mean 'withCO2'/'noCO2').
+    """
     #
     # Read in the CO init Grid
     #

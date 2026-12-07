@@ -6,6 +6,29 @@ For the pipeline that produces these files see {doc}`workflow_reference`. For th
 
 ---
 
+## Reading outputs with `diskmint.io`
+
+`diskmint.io` (v1.8) reads every file below with numpy only. Each reader accepts the folder DiskMINT ran in (`data/`) or the saved copy (`output/<name>/`):
+
+```python
+from diskmint import io
+
+grid = io.read_amr_grid("output/mymodel")                    # grid.ri, grid.rc, grid.thetac, grid.cylindrical()
+rho  = io.read_scalar_field("output/mymodel/dust_density.inp")       # (nr, ntheta, nphi, n_dust)
+tg   = io.read_scalar_field("output/mymodel/gas_temperature.inp")    # (nr, ntheta, nphi)
+g2d  = io.read_grid3d("output/mymodel/ratio_g2d_grid.dat")           # (nr, ntheta, nphi)
+vhse = io.read_vhse_iterations("output/mymodel", "dust_density")      # {iteration: array}
+lam_um, fnu = io.read_sed("output/mymodel", kind="jy", dpc=140)      # spectrum.out
+chem = io.read_chemistry("output/mymodel")                  # COinitgrid + COendgrid, 2-D (nr, nz) columns
+chem["Tgas"], chem["nH"], chem.number_density("C18O")
+```
+
+`read_vhse_iterations` quantities: `dust_density`, `dust_temperature`, `dust_temperature_originalmidplane`, `gas_temperature`, `ratio_g2d`; the snapshots are found in the model folder or its `vhse/` subfolder. `read_chemistry(..., stage="GSinit")` reads the Gaussian-stage grids; pass `name=` / `network=` when a folder holds several models or networks.
+
+Radial cell centres: `grid.rc` is the arithmetic mean of the cell walls (as `Mint.rc`, where DiskMINT places the density); radmc3dPy and `modelgrid.readData` use the geometric mean (`grid.rc_geometric`). They differ by about 0.1 % on the default grids.
+
+---
+
 ## Final Output Directory
 
 When `bool_savemodel = True`, all results are written to:
@@ -40,7 +63,7 @@ model_name/
 
 ## Chemistry Output: `.chem` File
 
-**Filename pattern:** `COendgrid-{chemical_save_name}.chem`
+**Filename pattern:** `COendgrid-{network}-{chemical_save_name}-cyl.chem` (e.g. `COendgrid-reducedRGH22-mymodel-cyl.chem`)
 
 Plain-text file; one row per grid point on the cylindrical chemistry grid (`nr_cyl_LIME × nz_cyl_LIME` points).
 
@@ -56,7 +79,7 @@ Plain-text file; one row per grid point on the cylindrical chemistry grid (`nr_c
 ```python
 import numpy as np
 
-data    = np.loadtxt("COendgrid-mymodel.chem")
+data    = np.loadtxt("COendgrid-reducedRGH22-mymodel-cyl.chem")
 r_cm    = data[:, 0]
 z_cm    = data[:, 1]
 log_h2  = data[:, 2]
@@ -74,8 +97,10 @@ abundance_c18o = 10**log_c18o
 
 | File | Description |
 |------|-------------|
-| `COinitgrid-{name}.dat` | Same 4-column format; initial (pre-network) CO abundance |
-| `COinitgrid-GSinit_{name}.dat` | Same, using Gaussian vertical prior before VHSE |
+| `COinitgrid-{name}-cyl.dat` | Network input on the same grid: header `ROW NUMBER`, `Nr=`, `Nz=`, then comma-separated columns `r[cm]`, `z/r`, `z[cm]`, `n_H[cm**-3]`, `Tgas[K]`, `tauv_star`, `tauv_zup`, `tauv_zdn`, `dtauv_z`, `Tdust[K]`, `ndust[cm**-3]`, `ndusta[cm**-2]`, `ndusta2[cm**-1]`, `g2d_mass_ratio` |
+| `COinitgrid-GSinit_{name}-cyl.dat`, `COendgrid-{network}-GSinit_{name}-cyl.chem` | The same for the Gaussian (pre-VHSE) stage |
+
+`io.read_chemistry(model_dir)` reads both files into one grid (see above).
 
 ### Chemical Output Analysis Workflow
 
@@ -180,7 +205,8 @@ d = modelgrid.readData(dtemp=True, ddens=True, gtemp=True)
 rhodust     = d.rhodust                        # shape: (nr, ntheta, nphi, n_dust)
 rhodust_all = rhodust.sum(axis=3)              # sum over dust species
 
-ratio_g2d_grid = np.loadtxt("ratio_g2d_grid.dat").reshape(rhodust_all.shape)
+from diskmint import io
+ratio_g2d_grid = io.read_grid3d("ratio_g2d_grid.dat")   # first line of the file is its shape
 ratio_g2d_grid[ratio_g2d_grid == np.inf] = np.nan
 
 rhogas = rhodust_all * ratio_g2d_grid
@@ -223,28 +249,22 @@ sigma_gas = 4.0 * np.pi * trapz(rhogas[:, :, 0], x=-zz_2D[:, :, 0], axis=1)
 
 ## SED Output
 
-**`spectrum.out`** — produced when `bool_SED = True`. Load with radmc3dPy (see install notes — required for SED):
+**`spectrum.out`** — produced when `bool_SED = True`. Columns: wavelength [μm] and F_ν [erg s⁻¹ cm⁻² Hz⁻¹] seen from 1 pc (after a 3-line header):
 
 ```python
-import radmc3dPy.analyze as ra
-import numpy as np
+from diskmint import io
 
-s   = ra.readSpectrum("spectrum.out")
-lam = s[:, 0]   # wavelength [μm]
-fnu = s[:, 1]   # flux density [Jy] at 1 pc
-
-distance_pc = 150.0
-fnu_scaled = fnu / distance_pc**2           # scale to source distance [Jy]
-
-nu   = 3e14 / lam                           # frequency [Hz]  (c in μm/s)
-nufnu = nu * fnu_scaled                     # νFν [Jy·Hz = erg/s/cm²]
+lam_um, fnu   = io.read_sed("spectrum.out")                          # erg/s/cm²/Hz at 1 pc
+lam_um, f_jy  = io.read_sed("spectrum.out", kind="jy", dpc=150.0)    # Jy at 150 pc
+lam_um, nufnu = io.read_sed("spectrum.out", kind="nufnu", dpc=150.0) # νFν [erg/s/cm²]
+star = io.read_stars("stars.inp", kind="nufnu", dpc=150.0)           # input stellar spectrum, same units
 ```
 
 ---
 
 ## VHSE Iteration Snapshots
 
-The files `dust_density_mdust_VHSE_{i}.dat` and `dust_temperature_mdust_VHSE_{i}.dat` have the same format as their non-indexed counterparts. They are saved for diagnostic purposes; `i = 0` is the initial Gaussian, `i = N` is the last iteration before convergence exit.
+The files `dust_density_mdust_VHSE_{i}.dat`, `dust_temperature_mdust_VHSE_{i}.dat`, `dust_temperature_originalmidplane_mdust_VHSE_{i}.dat`, `gas_temperature_mdust_VHSE_{i}.inp` and `ratio_g2d_grid_VHSE_{i}.dat` have the same format as their non-indexed counterparts; read them all at once with `io.read_vhse_iterations(model_dir, quantity)`. They are saved for diagnostic purposes; `i = 0` is the initial Gaussian, `i = N` is the last iteration before convergence exit.
 
 To check convergence by eye, load successive snapshots and compare the vertical density profiles at a few radii.
 

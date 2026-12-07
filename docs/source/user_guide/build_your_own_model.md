@@ -225,7 +225,7 @@ This loop runs `n_vhse_loop` times (10–20 is typical). Each RT pass takes roug
 
 ### The `.chem` file
 
-The final CO abundance grid is written to `COendgrid-{model_name}.chem`. It is a plain-text array with four columns:
+The final CO abundance grid is written to `COendgrid-{network}-{model_name}-cyl.chem`. It is a plain-text array with four columns:
 
 | Column | Units | Description |
 |--------|-------|-------------|
@@ -239,14 +239,24 @@ Reading in Python:
 ```python
 import numpy as np
 
-data = np.loadtxt("COendgrid-mymodel.chem")
+data = np.loadtxt("COendgrid-reducedRGH22-mymodel-cyl.chem")
 r_cm, z_cm, log_h2, log_c18o = data[:,0], data[:,1], data[:,2], data[:,3]
 
 r_au = r_cm / 1.496e13
 z_au = z_cm / 1.496e13
 ```
 
-Here the r and z grids are the same used in the `COinitgrid-`, and the information of the number density of H nuclei can be read from the `COinitgrid-` file. 
+Here the r and z grids are the same used in the `COinitgrid-`, and the information of the number density of H nuclei can be read from the `COinitgrid-` file. `diskmint.io` reads both at once, as 2-D `(nr, nz)` arrays:
+
+```python
+from diskmint import io
+
+chem = io.read_chemistry("output/mymodel")      # COinitgrid-mymodel-cyl.dat + COendgrid-*-mymodel-cyl.chem
+n_c18o = chem.number_density("C18O")            # n_H * 10**lgX(C18O), cm^-3
+r_cm, zr = chem.r, chem.zr                      # grid axes
+```
+
+See {doc}`../ai_features/output_format_reference` for the other readers (grid, densities, temperatures, VHSE snapshots, SED). 
 
 ### Using the outputs for line RT
 
