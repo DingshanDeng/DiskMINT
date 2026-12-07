@@ -302,7 +302,12 @@ for mdisk_dust_t, \
         # # copy the DSHARP with WD01 with amid=1e-2
         # os.system("cp ./opacities_temp/dustkappa_*.inp ./")
         
-        utils.wrapper_optool_opac(data_dir=data_dir, dust_opac_name=para.dustopacname_1,amin=para.amin_1, amax=para.amax_1, pla=para.pla_dustsize, nr_dust=para.dust_spec_nr, mass_frac_1=mass_fraction_silicate, mass_frac_2=mass_fraction_carbon, porosity=porosity_t)
+        # needs optool on PATH (or DISKMINT_OPTOOL); writes dustkappa_<name>_<i>.inp, _combined.inp and optool_<name>.log
+        from diskmint.dust import optool
+        optool.make_dust_opacities(data_dir, para.dustopacname_1, para.amin_1, para.amax_1, para.dust_spec_nr,
+                                   pla=para.pla_dustsize,
+                                   materials=(('pyr-mg70', mass_fraction_silicate), ('c', mass_fraction_carbon)),
+                                   porosity=porosity_t)
     
     #
     # Have a look on all used parameters

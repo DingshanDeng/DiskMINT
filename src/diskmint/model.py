@@ -1100,6 +1100,12 @@ class Mint:
         # such as fracs and aave instead of reading in
         self.bool_MakeDustKappa = False
         #
+        # build the dustkappa_<name>_<i>.inp files with optool at the start of runmodel
+        # (needs bool_MakeDustKappa = True; see diskmint.dust.optool). optool_options are passed to
+        # diskmint.dust.optool.make_dust_opacities, e.g. {'nlam': 300, 'mantles': [('h2o-w', 0.1)]}.
+        self.make_dustkappa_with_optool = False
+        self.optool_options = {}
+        #
         # whether to compute the SED
         self.bool_SED           = True
         #

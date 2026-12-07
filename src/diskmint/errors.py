@@ -11,3 +11,7 @@ class RADMC3DError(DiskMINTError):
 
 class ChemistryError(DiskMINTError):
     """The chemistry binaries (disk_main / disk_extract) failed."""
+
+
+class OptoolError(DiskMINTError):
+    """optool is missing, exited with an error, or did not write its output."""

@@ -122,14 +122,38 @@ If you use two dust compositions, prepare one `dustkappa_{name}_{i}.inp` sequenc
 
 ### Computing your own opacities with optool
 
-```bash
-# Example
-optool -c pyrmg70 0.87 -c org 0.13 -a 0.01 -na 1 -l 0.1 3000 200 -radmc
+DiskMINT can build the opacity files with [optool](https://github.com/cdominik/optool), which you need to install separately. DiskMINT finds it on `PATH`, or through the `DISKMINT_OPTOOL` environment variable.
+
+**Inside a run.** Set both flags, and DiskMINT runs optool for every size bin of every dust population before the model starts:
+
+```python
+mint.bool_MakeDustKappa = True            # compute aave/ndsd/fracs from amin, amax, pla_dustsize
+mint.make_dustkappa_with_optool = True    # build dustkappa_<dustopacname_1>_<i>.inp with optool first
+mint.optool_options = {'nlam': 500}       # optional, passed to make_dust_opacities
 ```
 
-Run optool once per size bin (or write a loop), naming outputs `dustkappa_{name}_{i}.inp` for `i = 0` to `nr_dust_1 - 1` (smallest to largest).
+**By hand**, for example to reuse the files:
 
-Then set `bool_MakeDustKappa = True` in your run script to let DiskMINT compute `aave.inp`, `ndsd.inp`, `fracs.inp`, and `fracs_numb.inp` automatically from `amin_1`, `amax_1`, `amin_all`, `amax_all`, `pla_dustsize`, and `rhobulk`.
+```python
+from diskmint.dust import optool
+optool.make_opacities_for_parameters(para, "input/")          # all populations, from the CSV values
+# or one population explicitly (sizes and wavelengths in cm):
+optool.make_dust_opacities("input/", "mydust", amin=1e-6, amax=0.1, nr=20, pla=3.5,
+                           mantles=[("h2o-w", 0.1)])           # optional ice mantles, one -m per material
+```
+
+**Defaults.** The default is DIANA dust: `pyr-mg70` 0.87 and `c` 0.13, porosity 0.25, Mie theory, 500 wavelengths from 0.01 to 1e5 µm.
+
+**Output files.**
+- One file `dustkappa_<name>_<i>.inp` per size bin, with the same log-spaced edges DiskMINT uses for `fracs.inp` and friends.
+- `dustkappa_<name>_combined.inp` for the whole size range.
+- `optool_<name>.log`, recording the optool version and every command.
+
+**Record the optool version.** optool 2.0.2 (2026) changed the Mie terms for very small grains. For grains below about 0.3 µm, its opacities differ from optool 1.9.x by up to about 50% in scattering and 8% in absorption.
+
+**Shipped `optool_20250122` files.** They were made with optool 1.9.14, with the bin edges rounded to two decimals in µm. `legacy_rounding=True`, run with that optool version, reproduces them exactly.
+
+If you build the files some other way, name them `dustkappa_{name}_{i}.inp` for `i = 0` to `nr_dust_1 - 1` (smallest to largest), and set only `bool_MakeDustKappa = True`. DiskMINT then computes `aave.inp`, `ndsd.inp`, `fracs.inp` and `fracs_numb.inp` from `amin_1`, `amax_1`, `pla_dustsize` and `rhobulk`.
 
 These are the current on-disk filenames used by the code. Older notes may refer to `frac.inp` or `frac_nb.inp`, but the maintained filenames are `fracs.inp` and `fracs_numb.inp`.
 

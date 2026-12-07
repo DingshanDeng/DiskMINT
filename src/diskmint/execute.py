@@ -112,10 +112,19 @@ def _runmodel(mint, test_alliteration=None):
     current_dir = os.path.dirname(os.path.abspath(__file__))
     logger.info('current working directory (after changed):\n' + current_dir)
 
+    if getattr(mint, 'make_dustkappa_with_optool', False):
+        if not mint.bool_MakeDustKappa:
+            raise ValueError('make_dustkappa_with_optool needs bool_MakeDustKappa = True, so that fracs.inp, '
+                             'aave.inp and ndsd.inp are computed for the same size bins')
+        from .dust import optool
+        written = optool.make_opacities_for_parameters(para, mint.file_dir, **(mint.optool_options or {}))
+        logger.info('built %d dust opacity files with optool in %s', len(written), mint.file_dir)
+
     if mint.bool_MakeDustKappa:
-        logger.info('the DiskMINT module does not support making the opacity files here')
-        logger.info('Please make your own Dust Kappa and feed into the Model')
-        logger.info('Here the setup amin and amax are used to make the neccessary information')
+        if not getattr(mint, 'make_dustkappa_with_optool', False):
+            logger.info('using the dustkappa_*.inp files already in %s (set make_dustkappa_with_optool '
+                        'to build them with optool)', mint.file_dir)
+        logger.info('computing fracs, a_ave and ndsd from amin, amax and the size bins')
         #  os.system("rm dustkappa_*.inp")
         #  os.system("python makedustkappa.py")
         mint.setup_dust_info(para)

@@ -75,7 +75,7 @@ The script performs the following steps in order:
 These boolean flags near the top of the script control which physics modules are active:
 
 ```python
-bool_MakeDustKappa  = True   # Recompute dust opacity files with optool
+bool_MakeDustKappa  = True   # compute aave/ndsd/fracs from the size bins (the script builds the opacity files with optool first)
 bool_SED            = True   # Compute the SED with RADMC-3D
 bool_VHSE           = True   # Solve vertical hydrostatic equilibrium iteratively
 bool_dust_settling  = True   # Apply dust settling

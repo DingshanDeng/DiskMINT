@@ -263,6 +263,10 @@ def a_average(amax, amin, pla = 3.5):
             
 def wrapper_optool_opac(data_dir, dust_opac_name, amin=0.01/1e4, amax=1000./1e4, pla=3.5, nr_dust=1, lmin=0.01/1e4, lmax=100000/1e4, nl=500, dust_species_1='pyr-mg70', mass_frac_1=0.87, dust_spcies_2='c', mass_frac_2=0.13, porosity=0.25):
     """
+    SUPERSEDED by ``diskmint.dust.optool.make_dust_opacities`` (DiskMINT v1.8), which checks optool's
+    exit status and keeps full precision for the bin edges (this function rounds them to 0.01 micron).
+    Kept for old scripts; ``make_dust_opacities(..., legacy_rounding=True)`` gives the same commands.
+
     wrapper of making dust opacity using optool; The default values are the DIANA standard opacity.
     
     Caution the units for length to optool should be cm,
