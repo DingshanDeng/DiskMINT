@@ -2124,20 +2124,32 @@ def calc_tau_new(dataT, rr_cyl, zr_cyl, rhodust_cyl, dust_spec_nr, wavelength=0.
 
 def set_dusttemp_at_midplane(mint, dustdens, Tdust, wav=1330, tau_threshold=1000):
     """
-    Sets the dust temperature at the midplane based on the optical depth criteria.
+    Replace the noisy Monte Carlo dust temperature deep in the disk by the value just above it.
 
     Args:
         mint (object): An object containing simulation parameters, including the number of dust species.
         dustdens (object): the radmc3dPy object that handles dust density and optical depth calculations. Must have a `getTau` method and a `taux` attribute.
-        Tdust (ndarray): 4D array of dust temperatures with shape (nr, ntheta, nz, dust_spec_nr).
-        wav (float, optional): Wavelength of the observation in micrometers (um). Defaults to 1330 (for mm C18O wavelength); updated to optical wavelength (0.55) now.
-        tau_threshold (float, optional): The optical depth threshold to determine the dust temperature edge. Defaults to 10 (updated to 100 (then 1000) with optical wave).
+        Tdust (ndarray): 4D array of dust temperatures with shape (nr, ntheta, nphi, dust_spec_nr).
+        wav (float, optional): Wavelength in micron at which the optical depth is computed. Defaults to 1330.
+            Keep 1330: with 0.55 (optical) and the same threshold the masked region starts much higher
+            (elevation ~0.17 vs ~0.10 rad) and the filled midplane comes out 10-14 % too warm beyond 10 au
+            (checked 2026-12-06 against a 1e8-photon reference; see plans/diskmint_v1.8_reorg_plan.md, step 2.9).
+            Optical-depth figures and the chemistry inputs (``calc_tau_new``) use 0.55 micron; that is a separate choice.
+        tau_threshold (float, optional): Optical depth at ``wav`` above which a cell is replaced. Defaults to 1000.
 
     Returns:
         ndarray: Updated 4D array of dust temperatures with the same shape as `Tdust`.
 
     Description:
-        This function updates the dust temperature (`Tdust`) at the midplane based on the optical depth (`taux_mm`). For each dust species, it identifies regions where the optical depth is below a specified threshold (`tau_threshold`). In these regions, the dust temperature is retained; otherwise, it is set to the last valid temperature value where the optical depth was below the threshold. This effectively propagates the temperature from the edge of the optical depth threshold inward.
+        Few Monte Carlo photon packets reach the optically thick interior, so there the RADMC-3D dust
+        temperature is noisy and can be exactly 0 K in cells no packet reached. The optical depth used is
+        ``taux`` from radmc3dPy's ``getTau``: the **radial** optical depth, integrated outward from the inner
+        grid edge along each theta (not a vertical optical depth), for the first phi cell. Cells with
+        ``taux >= tau_threshold`` are masked. Along each radius, going from the surface (theta = 0) towards the
+        midplane, every masked cell gets the temperature of the last unmasked cell above it, separately for each
+        dust species. The result is vertically isothermal below the mask top. The true temperature usually keeps
+        falling towards the midplane, so this overestimates the midplane temperature slightly (about 2-5 %
+        at 1330 micron in the 1-Msun benchmark disk) in exchange for removing the noise and the 0 K cells.
 
     Raises:
         AttributeError: If `dustdens` does not have the required `getTau` method or `taux` attribute.
@@ -2167,7 +2179,7 @@ def set_dusttemp_at_midplane(mint, dustdens, Tdust, wav=1330, tau_threshold=1000
     # Assuming `getTau` updates the `taux` attribute
     dustdens.getTau(idust=list(range(dust_spec_nr)), wav=wav)
     
-    taux_mm = dustdens.taux[:, :, 0]  # Extracting midplane (z=0) optical depth
+    taux_mm = dustdens.taux[:, :, 0]  # radial optical depth at `wav`, first phi cell; shape (nr, ntheta)
     if taux_mm.shape != (nr, ntheta):
         raise ValueError(f"Expected taux_mm shape to be ({nr}, {ntheta}), got {taux_mm.shape} instead.")
 
@@ -2184,7 +2196,7 @@ def set_dusttemp_at_midplane(mint, dustdens, Tdust, wav=1330, tau_threshold=1000
         # Use where mask is True, else NaN
         Tdust_filled = np.where(mask, Tdust_species, np.nan)
         
-        # Forward fill NaN values along the theta axis
+        # Forward fill along theta (surface -> midplane): masked cells take the last unmasked value above them
         mask_valid = ~np.isnan(Tdust_filled)
         
         # Create an array of indices along theta
@@ -2298,7 +2310,7 @@ def get_new_dust_temperature(mint, bool_clean_dusttemp_midplane=True, command='r
         # Clean the dust temperature at the midplane
         Tdust_new = set_dusttemp_at_midplane(mint, dustdens, Tdust)
 
-        # Backup the original dust_temperature.dat file
+        # Backup the original dust_temperature.dat file (also for the initial Gaussian run)
         os.replace('dust_temperature.dat', 'dust_temperature_originalmidplane.dat')
 
         # Retrieve dimensions from the dust temperature array

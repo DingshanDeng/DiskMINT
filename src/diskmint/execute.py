@@ -151,10 +151,12 @@ def _runmodel(mint, test_alliteration=None):
         dd.problem_setup(mint)
         logger.info("Done with problem_setup setup")
 
-        # comp dust temperature (raises RADMC3DError if RADMC-3D fails)
-        dd.run_radmc3d(command_mctherm)
-        if not os.path.isfile('dust_temperature.dat'):
-            raise RADMC3DError(f"'{command_mctherm}' finished but wrote no dust_temperature.dat in {os.getcwd()}")
+        # comp dust temperature of the initial Gaussian disk (raises RADMC3DError if RADMC-3D fails).
+        # The optically thick midplane is cleaned here too, as in every later thermal run, so that
+        # a Gaussian-only model (no VHSE) and the Gaussian-stage chemistry use the same treatment;
+        # the uncleaned file is kept as dust_temperature_originalmidplane.dat.
+        dd.get_new_dust_temperature(mint, command=command_mctherm,
+                                    bool_clean_dusttemp_midplane=mint.bool_clean_dusttemp_midplane)
         logger.info('successfully obtained the dust_temperature.dat')
     
     # read in the previous files        
