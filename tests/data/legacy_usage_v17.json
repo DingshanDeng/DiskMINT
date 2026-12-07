@@ -1,0 +1,55 @@
+{
+ "source": "v1.7 names used by the shipped examples, the docs and research scripts that use DiskMINT (scan 2026-12-07)",
+ "names": {
+  "execute": [
+   "runmodel"
+  ],
+  "model": [
+   "Mint",
+   "Parameters"
+  ],
+  "constants": [
+   "GG",
+   "au",
+   "cc",
+   "clum",
+   "eV",
+   "gg",
+   "hh",
+   "kk",
+   "ms",
+   "mu",
+   "rs",
+   "sigma_SB"
+  ],
+  "disk_density": [
+   "calc_tau_new",
+   "chemistry_setup",
+   "cyl2sph",
+   "fill_nan_in_2d_array_inlog",
+   "func_Tgas",
+   "get_chemistry_paths",
+   "get_new_dust_density",
+   "grid_vertical_layer",
+   "load_3dgrid_from_dat",
+   "place_rhodust_all",
+   "place_surface_density",
+   "problem_setup",
+   "runchemistry",
+   "runmodel",
+   "savemodel",
+   "set_dust_settling",
+   "smooth_gas_temp",
+   "solve_gastemp",
+   "sph2cyl",
+   "sph2cyl_dust",
+   "write_chem_input",
+   "write_chem_output"
+  ],
+  "modelgrid": [
+   "radmc3dData",
+   "readData"
+  ],
+  "dustopac": []
+ }
+}

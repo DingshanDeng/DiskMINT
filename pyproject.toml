@@ -37,5 +37,6 @@ where = ["src"]
 
 # Include non-python data files if you have any inside src/diskmint
 [tool.setuptools.package-data]
-diskmint = [ "data/*", "data/chem/**/*", "*.dat", "*.inp"]
+diskmint = [ "data/*", "data/chem/**/*", "*.dat", "*.inp", "legacy/*.py", "legacy/README.md"]
+# legacy/ has no __init__.py on purpose (old module names, see src/diskmint/_legacy.py), so it is shipped as data
 "diskmint.garden" = [ "data/*.joblib" ]

@@ -16,7 +16,7 @@ import astropy.units as u
 import astropy.constants as C
 from astropy.convolution import convolve_fft, Gaussian2DKernel
 
-import tqdm
+# tqdm is optional: it is imported where the progress bar is used
 
 # for interpolate
 from scipy import interpolate
@@ -27,9 +27,7 @@ from matplotlib import colorbar,patches,colors,cm
 import matplotlib.pyplot as plt
 from matplotlib.ticker import MultipleLocator
 from mpl_toolkits.axes_grid1 import AxesGrid
-import cmasher as cmr
-
-import bettermoments as bm
+# cmasher and bettermoments are optional (only plot_m0_map uses them); imported there
 
 style = [
 #    'seaborn-ticks',
@@ -1163,6 +1161,8 @@ def plot_density_emitting_layer(fig, axs, rr_grid_model0, zrr_grid_model0, nH_1_
 
 
 def plot_m0_map(linecube, ax, vmin=None, vmax=None, dist=None, image_size=8):
+    import bettermoments as bm
+    import cmasher as cmr
     ## calculate the rm using the firs/last 2 channels
     rms =  bm.estimate_RMS(data=linecube.data,N=2)
     ## calculate the moment zero map

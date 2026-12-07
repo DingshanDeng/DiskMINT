@@ -12,6 +12,12 @@ from ._logging import log_to_file, remove_default_handler, set_log_level
 from ._logging import _setup_default_handler
 from . import constants
 from .errors import ChemistryError, DiskMINTError, OptoolError, RADMC3DError
+from ._legacy import LEGACY_DIR as _LEGACY_DIR
+
+# v1.7 module names (diskmint.disk_density, diskmint.execute, ...) are kept as re-export files in legacy/;
+# putting that folder on the package path lets `import diskmint.disk_density` find them (see _legacy.py).
+# Appended last, so a module that still exists at the top level is found first.
+__path__.append(_LEGACY_DIR)
 
 _setup_default_handler()
 
