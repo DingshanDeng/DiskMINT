@@ -145,7 +145,7 @@ def test_example_csvs_found():
     assert len(EXAMPLE_CSVS) >= 10
 
 
-@pytest.mark.filterwarnings("ignore:loadtxt. input contained no data")
+@pytest.mark.filterwarnings("error:loadtxt. input contained no data")  # B11 fixed in step 3.1
 @pytest.mark.parametrize("csv_path", EXAMPLE_CSVS, ids=CSV_IDS)
 def test_parameter_csv_round_trip_values(csv_path, tmp_path):
     """Names, values, units and value types survive write -> read."""
@@ -158,19 +158,14 @@ def test_parameter_csv_round_trip_values(csv_path, tmp_path):
         else:
             np.testing.assert_array_equal(np.asarray(a), np.asarray(b), err_msg=key)
         for field in ("units", "valuetype"):
-            # v1.7.0 writes a units value of None as the text 'None' (default of
-            # rdisk_in); treat them as equal here. Tidy up in plan step 3.1.
-            want = "None" if info[field] is None else info[field]
-            assert second.parameters[key][field] == want, (key, field)
+            # B10 (fixed in step 3.1): a units value of None reads back as None, not 'None'
+            assert second.parameters[key][field] == info[field], (key, field)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "KNOWN BUG (v1.7.0): read_parameters_from_csv splits on ',' so descriptions "
-    "containing commas (e.g. the default sigmad_ref description) are truncated. "
-    "To be fixed in plan step 3.1; remove this marker then."))
-@pytest.mark.filterwarnings("ignore:loadtxt. input contained no data")
-def test_parameter_csv_round_trip_descriptions(tmp_path):
-    first, second = _round_trip(EXAMPLE_CSVS[0], tmp_path)
+@pytest.mark.parametrize("csv_path", EXAMPLE_CSVS, ids=CSV_IDS)
+def test_parameter_csv_round_trip_descriptions(csv_path, tmp_path):
+    """B9 (fixed in step 3.1): descriptions with commas survive write -> read."""
+    first, second = _round_trip(csv_path, tmp_path)
     for key, info in first.parameters.items():
         assert second.parameters[key]["description"] == info["description"], key
 

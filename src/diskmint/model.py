@@ -15,6 +15,7 @@ import os
 import numpy as np
 
 from . import disk_density as dd
+from . import params
 from .constants import au, ms, rs
 
 logger = logging.getLogger(__name__)
@@ -50,6 +51,8 @@ class Parameters:
                 Currently 'int' is also stroed as 'float64'.
             description (str): The description of the parameter.
         """
+        if isinstance(units, str) and units.strip() in ('', 'None'):
+            units = None  # B10: one spelling for "no units"
         self.parameters[name] = {
             'value': value,
             'units': units,
@@ -71,7 +74,7 @@ class Parameters:
             if new_value is not None:
                 self.parameters[name]['value'] = new_value
             if new_units is not None:
-                self.parameters[name]['units'] = new_units
+                self.parameters[name]['units'] = None if str(new_units).strip() in ('', 'None') else new_units
             if new_description is not None:
                 self.parameters[name]['description'] = new_description
             if new_valuetype is not None:
@@ -115,92 +118,39 @@ class Parameters:
 
     def read_parameters_from_csv(self, filename, directory='./', extension='', verbose=False):
         """
-        return self.parameters[name]['value']
-        Read parameter information from a CSV file.
+        Read parameter information from a CSV file (see :mod:`diskmint.params` for the format).
 
         Args:
-            directory (str): The directory where to save this CSV file.
-            filename (str): The name of the CSV file.
-            extension (str): The file extension, recommand using '.csv'.
+            filename (str): The name of the CSV file, without ``extension``. Stand-alone array files are
+                named after it (``<filename>_sigmad_ref.dat``), so pass the stem plus ``extension='.csv'``
+                for files written by :meth:`write_parameters_to_csv`.
+            directory (str): The directory holding the CSV file.
+            extension (str): The file extension, recommend using '.csv'.
+            verbose (bool): Log every parameter read.
+
+        Returns:
+            int: 1
         """
-        # the parameters that will be a grid so it would not be in the main dat file
-        # and they will be stored in stand alone files
-        stand_alone_parameter_list = ['ratio_g2d', 'sigmad_ref']
-        
-        filename_full = os.path.join(directory, filename+extension)
-        
-        with open(filename_full, 'r') as file:
-            for line in file:
-                line = line.strip()
-
-                if not line.startswith('#') and line:
-                    # skip the lines that start with '#' or are empty
-                    
-                    data = line.split(',')
-                    if verbose:
-                        logger.info(line)
-                        logger.info(data)
-                    
-                    name = data[0].strip()
-                    value = data[1].strip()
-                    units = data[2].strip()
-                    valuetype = data[3].strip()
-                    description = data[4].strip()
-                    # print(value)
-                    
-                    if name not in stand_alone_parameter_list:
-                        # then the value would be the value here
-                        if valuetype in ['str', 'list']:
-                            value = value
-                        elif valuetype == 'int':
-                            value = int(value)
-                        else:
-                            try:
-                                value = np.float64(value)
-                            except ValueError:
-                                logger.warning('the input value is not str and cannot be converted to float64')
-                                logger.info('If it is a str or list, please identify in the valuetype column')
-                                value = value
-                        
-                    else:
-                        # if name in stand_alone_parameter_list
-                        # the value would be stroed in a another file in the same directory
-                        stand_alone_file_name = filename.replace('.', '_') + '_' + name + '.dat'
-                        value = np.loadtxt(os.path.join(directory, stand_alone_file_name))
-                        
-                    self.set_parameter(name, value, units, description, valuetype=valuetype)
-                        
+        for name, value, units, valuetype, description in params.read_parameter_rows(filename, directory, extension):
+            if verbose:
+                logger.info('%s = %r [%s] (%s)', name, value, units, valuetype)
+            self.set_parameter(name, value, units, description, valuetype=valuetype)
         return 1
-
 
     def write_parameters_to_csv(self, filename, directory='./', extension=''):
         """
-        Write parameter information to a CSV file.
+        Write parameter information to a CSV file (see :mod:`diskmint.params` for the format).
 
         Args:
-            filename (str): The name of the CSV file.
+            filename (str): The name of the CSV file, without ``extension``.
             directory (str): The directory where to save this CSV file.
-            extension (str): The file extension, recommand using '.csv'.
+            extension (str): The file extension, recommend using '.csv'.
+
+        Returns:
+            int: 1
         """
-        # the parameters that will be a grid so it would not be in the main dat file
-        # and they will be stored in stand alone files
-        stand_alone_parameter_list = ['ratio_g2d', 'sigmad_ref']
-        
-        filename_full = os.path.join(directory, filename+extension)
-        
-        with open(filename_full, 'w') as file:
-            file.write(f'# the model parameters of\n# %s \n'%(self.chemical_save_name))
-            file.write(f'# name(str),value(str/float),units(str),valuetype(str),description(str)\n')
-            for name, info in self.parameters.items():
-                if name not in stand_alone_parameter_list: 
-                    file.write(f"{name},{info['value']},{info['units']},{info['valuetype']},{info['description']}\n")
-                elif name in stand_alone_parameter_list:
-                    stand_alone_file_name = filename.replace('.', '_') + '_' + name + '.dat'
-                    file.write(f"{name},{stand_alone_file_name},{info['units']},{info['valuetype']},{info['description']}\n")
-                    np.savetxt(os.path.join(directory, stand_alone_file_name), info['value'])
-                    
-        return 1
-                    
+        return params.write_parameter_rows(self.parameters, filename, directory, extension,
+                                           title=self.chemical_save_name)
 
     @property
     def nphot(self):
@@ -1086,6 +1036,38 @@ class Parameters:
         self.fact_Tgas_2_Tdust = 1.
         
         return 1
+
+
+def _add_unit_aliases(cls):
+    """Give every parameter in ``params.UNIT_PARAMETERS`` explicit-unit properties.
+
+    The plain property (e.g. ``para.rin``) returns CGS but its setter takes the user unit (au); that is
+    kept for compatibility. The aliases say the unit in the name and are symmetric:
+
+    - ``para.rin_cgs``: get and set in CGS (cm);
+    - ``para.rin_au``: get and set in the user unit stored in the CSV (au).
+
+    The same pattern applies with ``_msun``, ``_rsun`` and ``_msun_per_yr``.
+    """
+    for name, (suffix, factor) in params.UNIT_PARAMETERS.items():
+        def get_cgs(self, _n=name):
+            return getattr(self, _n)  # exactly the plain property (same floating-point operations)
+
+        def set_cgs(self, value, _n=name, _f=factor):
+            setattr(self, _n, value / _f)
+
+        def get_user(self, _n=name):
+            return self.get_parameter_value(_n)
+
+        def set_user(self, value, _n=name):
+            setattr(self, _n, value)
+
+        setattr(cls, f'{name}_cgs', property(get_cgs, set_cgs, doc=f'{name} in CGS (get and set).'))
+        setattr(cls, f'{name}_{suffix}', property(get_user, set_user, doc=f'{name} in {suffix} (get and set).'))
+    return cls
+
+
+_add_unit_aliases(Parameters)
 
 class Mint:
     def __init__(self, parameters, file_dir=None):

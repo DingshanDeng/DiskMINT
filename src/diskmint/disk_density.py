@@ -1135,6 +1135,11 @@ def problem_setup(mint):
         f.write('istar_sphere = 1\n')  # recommended by output warning  
         # Cause central star size is more than 10% of inner grid radius.
         f.write('itempdecoup  = 1\n')  # Enable for different dust components to have different temperatures
+        # B13: optional Monte Carlo seed (RADMC-3D default -17933201). Runs are bit-reproducible only with
+        # nthreads = 1: with more threads the photon packets are shared out dynamically among the threads.
+        iseed = para.get_parameter_value('radmc3d_iseed')
+        if iseed is not None and not (isinstance(iseed, float) and np.isnan(iseed)) and str(iseed).strip() not in ('', 'None'):
+            f.write('iseed = %d\n' % (int(iseed)))
 
     return 1
 

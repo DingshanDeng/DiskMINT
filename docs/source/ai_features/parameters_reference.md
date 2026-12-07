@@ -6,6 +6,36 @@ Compact lookup table for every configurable parameter in DiskMINT. Parameters ar
 
 Lines beginning with `#` are ignored. See {doc}`../user_guide/build_your_own_model` for the full guide.
 
+**CSV details.**
+- Spaces around the commas are allowed.
+- A description may contain commas. The writer puts such a field in double quotes, and older files written without quotes are still read correctly.
+- `units` of `None` or blank means "no units".
+- `valuetype` is one of:
+  - `float64` (the default);
+  - `int`;
+  - `bool`, written as `True`/`False`; `1`/`0` and `yes`/`no` are also accepted;
+  - `str` or `list`, which are kept as text.
+- `sigmad_ref` and `ratio_g2d` (arrays) are stored in `<csvname>_<name>.dat` next to the CSV. If `sigmad_ref` is unset, that file is empty.
+
+**Units in Python.** The CSV holds lengths in au and masses in solar masses. In Python, the plain property returns **CGS** but its setter takes the CSV unit: `para.rin` gives cm, while `para.rin = 0.1` means 0.1 au, so never write `para.rin = para.rin`. Each such parameter also has two explicit aliases, which read and write in the unit their name gives:
+
+| Alias | Unit |
+|---|---|
+| `<name>_cgs` | CGS |
+| `<name>_au`, `_msun`, `_rsun` or `_msun_per_yr` | the CSV unit |
+
+Example: `para.rin_au = 0.1` and `para.rin_cgs` (cm).
+
+The parameters with aliases are:
+- `rin`, `rout`, `r_step_max`
+- `mstar`, `rstar`, `mdotacc`
+- `mdiskd`, `mdiskd_2`
+- `rdisk_in`, `Rtap`, `rdisk_out_2`
+- `hp100`, `hp100_2`
+- `radius_drift`, `r_wall_surf`, `R_temp_trans`
+
+The list is in `diskmint.params.UNIT_PARAMETERS`.
+
 ---
 
 ## Section 1 — RADMC-3D Setup
@@ -22,6 +52,7 @@ Lines beginning with `#` are ignored. See {doc}`../user_guide/build_your_own_mod
 | `rin` | float64 | au | 0.05 | Inner grid edge. Push to dust sublimation radius for VHSE. |
 | `rout` | float64 | au | 1000 | Outer grid edge. Must enclose all dust and CO gas. |
 | `thetaup` | float64 | rad | 0.7 | Upper polar boundary (radians from pole). |
+| `radmc3d_iseed` | int | — | *(not set)* | Optional Monte Carlo seed written to `radmc3d.inp` as `iseed` (RADMC-3D default −17933201). Runs are bit-reproducible only with `nthreads = 1`: with more threads, photon packets are shared out dynamically. |
 
 ---
 
