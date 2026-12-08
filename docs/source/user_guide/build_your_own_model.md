@@ -135,7 +135,7 @@ mint.optool_options = {'nlam': 500}       # optional, passed to make_dust_opacit
 **By hand**, for example to reuse the files:
 
 ```python
-from diskmint.dust import optool
+from diskmint.dust_properties import optool
 optool.make_opacities_for_parameters(para, "input/")          # all populations, from the CSV values
 # or one population explicitly (sizes and wavelengths in cm):
 optool.make_dust_opacities("input/", "mydust", amin=1e-6, amax=0.1, nr=20, pla=3.5,

@@ -21,6 +21,11 @@ __path__.append(_LEGACY_DIR)
 
 _setup_default_handler()
 
+# what a model script needs: from diskmint import Parameters, Mint, run_model
+from .parameters import Parameters  # noqa: E402
+from .model import Mint  # noqa: E402
+from .pipeline import run_model  # noqa: E402
+
 # -----------------------------------------------------------
 # Version Handling: Reads from installed package metadata
 # -----------------------------------------------------------
@@ -33,6 +38,10 @@ except PackageNotFoundError:
 
 __author__ = "Dingshan Deng"
 __copyright__ = "Copyright (C) 2023-2026 Dingshan Deng"
-__all__ = ["constants", "model", "disk_density", "execute", "dustopac", "modelgrid", "garden",
+__all__ = ["Parameters", "Mint", "run_model",
+           "constants", "parameters", "model", "pipeline", "grid", "density", "thermal", "chemistry",
+           "dust_properties", "radmc3d_wrapper", "io", "experimental", "garden",
            "set_log_level", "log_to_file", "remove_default_handler",
-           "DiskMINTError", "RADMC3DError", "ChemistryError", "OptoolError", "params", "dust", "io"]
+           "DiskMINTError", "RADMC3DError", "ChemistryError", "OptoolError",
+           # v1.7 module names (legacy/)
+           "disk_density", "execute", "dustopac", "modelgrid"]

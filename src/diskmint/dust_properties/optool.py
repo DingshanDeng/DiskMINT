@@ -173,7 +173,7 @@ def make_dust_opacities(out_dir, name, amin, amax, nr, pla=3.5, lmin=1e-6, lmax=
         written.append(run_optool(args, os.path.join(out_dir, fname), exe=exe))
         commands.append(f"{fname}: optool {' '.join(args)}")
     with open(os.path.join(out_dir, f'optool_{name}.log'), 'w') as fh:
-        fh.write(f"# dust opacities built by diskmint.dust.optool\n# {version}\n")
+        fh.write(f"# dust opacities built by diskmint.dust_properties.optool\n# {version}\n")
         fh.write('\n'.join(commands) + '\n')
     return written
 

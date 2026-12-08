@@ -1,4 +1,4 @@
-"""Plan step 3.2: diskmint.dust.optool (optool opacity builder) and its runmodel hook."""
+"""Plan step 3.2: diskmint.dust_properties.optool (optool opacity builder) and its runmodel hook."""
 
 import glob
 import os
@@ -11,7 +11,7 @@ import pytest
 
 import diskmint.execute as exe
 import diskmint.model as model
-from diskmint.dust import optool
+from diskmint.dust_properties import optool
 from diskmint.errors import OptoolError
 
 import pinning_cases as pc

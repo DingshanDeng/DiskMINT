@@ -34,7 +34,7 @@ The parameters with aliases are:
 - `hp100`, `hp100_2`
 - `radius_drift`, `r_wall_surf`, `R_temp_trans`
 
-The list is in `diskmint.params.UNIT_PARAMETERS`.
+The list is in `diskmint.parameters.UNIT_PARAMETERS`.
 
 ---
 

@@ -18,7 +18,7 @@ import logging
 
 import numpy as np
 
-from . import constants as const
+from .. import constants as const
 
 logger = logging.getLogger(__name__)
 

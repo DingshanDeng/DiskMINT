@@ -12,6 +12,7 @@ import glob
 import importlib
 import json
 import os
+import re
 import shutil
 import sys
 import types
@@ -35,7 +36,7 @@ LEGACY_NAMES = {
         'solve_gastemp', 'get_new_dust_density', 'fill_nan_in_2d_array_inlog', 'set_dust_settling_cyl',
         'read_in_rhodust', 'write_parametric_gas_temperature', 'set_dust_settling', 'add_dust_rim',
         'chemistry_setup', 'copy_files_with_extension', 'savemodel', 'write_chem_input', 'write_chem_output',
-        'get_chemistry_paths', 'runchemistry',
+        'get_chemistry_paths', 'runchemistry', '_is_binary_dir', 'runmodel',
     ],
     'diskmint.execute': ['runmodel'],
     'diskmint.model': ['Parameters', 'Mint'],
@@ -45,24 +46,54 @@ LEGACY_NAMES = {
 }
 
 # names that did not exist in v1.7 but that old scripts call; added by a later Phase 4 step
-MISSING_UNTIL = {
-    ('diskmint.disk_density', 'runmodel'): '4.2a (dd.runmodel left disk_density before v1.7)',
-}
+MISSING_UNTIL = {}  # (empty since 4.2a added dd.runmodel back)
 
 # old (module, name) -> (new module, new name); filled in by the Phase 4 steps as functions move
 NEW_HOMES = {
-    # step 4.1a: diskmint.grid
-    ('diskmint.disk_density', 'grid_refine_inner_edge'): ('diskmint.grid.spherical', 'refine_inner_edge'),
+    ('diskmint.disk_density', 'runmodel'): ('diskmint.pipeline', 'run_model'),
+    ('diskmint.execute', 'runmodel'): ('diskmint.pipeline', 'run_model'),
+    ('diskmint.model', 'Parameters'): ('diskmint.parameters', 'Parameters'),
+    # v1.7 disk_density -> topic modules (steps 4.1a-4.1h)
+    ('diskmint.disk_density', 'chemistry_setup'): ('diskmint.chemistry.grid', 'write_chemistry_grid'),
+    ('diskmint.disk_density', '_is_binary_dir'): ('diskmint.chemistry.network', '_is_binary_dir'),
+    ('diskmint.disk_density', 'get_chemistry_paths'): ('diskmint.chemistry.network', 'get_chemistry_paths'),
+    ('diskmint.disk_density', 'runchemistry'): ('diskmint.chemistry.network', 'run_chemistry'),
+    ('diskmint.disk_density', 'write_chem_input'): ('diskmint.chemistry.network', 'write_network_inputs'),
+    ('diskmint.disk_density', 'write_chem_output'): ('diskmint.chemistry.network', 'collect_network_outputs'),
+    ('diskmint.disk_density', 'clean_rhodust_array'): ('diskmint.density.density_2d', 'clean_dust_density'),
+    ('diskmint.disk_density', 'place_ratio_g2d'): ('diskmint.density.density_2d', 'place_ratio_g2d'),
+    ('diskmint.disk_density', 'place_rhodust_all'): ('diskmint.density.density_2d', 'place_dust_sizes'),
+    ('diskmint.disk_density', 'place_surface_density'): ('diskmint.density.surface_density', 'place_surface_density'),
+    ('diskmint.disk_density', 'get_new_dust_density'): ('diskmint.density.vertical_structure', 'solve_vhse'),
+    ('diskmint.disk_density', 'read_in_rhodust'): ('diskmint.density.vertical_structure', '_read_rhodust_probset'),
+    ('diskmint.disk_density', 'set_dust_settling'): ('diskmint.density.vertical_structure', 'apply_dust_settling'),
+    ('diskmint.disk_density', 'set_dust_settling_cyl'): ('diskmint.density.vertical_structure', '_settle_cyl'),
+    ('diskmint.disk_density', 'add_dust_rim'): ('diskmint.experimental.inner_rim', 'add_inner_rim'),
+    ('diskmint.disk_density', 'func_Tgas_visc'): ('diskmint.experimental.temperature_decoupling', '_heat_balance_viscous'),
     ('diskmint.disk_density', 'grid_radial_profile'): ('diskmint.grid.spherical', 'radial_walls'),
+    ('diskmint.disk_density', 'grid_refine_inner_edge'): ('diskmint.grid.spherical', 'refine_inner_edge'),
     ('diskmint.disk_density', 'grid_vertical_layer'): ('diskmint.grid.spherical', 'theta_walls'),
-    ('diskmint.disk_density', 'func_ext'): ('diskmint.grid.transforms', '_linear'),
+    ('diskmint.disk_density', 'cyl2sph'): ('diskmint.grid.transforms', 'cyl2sph'),
+    ('diskmint.disk_density', 'cyl2sph_dust'): ('diskmint.grid.transforms', 'cyl2sph_dust'),
     ('diskmint.disk_density', 'extend_insphr'): ('diskmint.grid.transforms', 'extend_inner_sph'),
     ('diskmint.disk_density', 'extend_insphr_dust'): ('diskmint.grid.transforms', 'extend_inner_sph_dust'),
-    ('diskmint.disk_density', 'sph2cyl'): ('diskmint.grid.transforms', 'sph2cyl'),
-    ('diskmint.disk_density', 'cyl2sph'): ('diskmint.grid.transforms', 'cyl2sph'),
-    ('diskmint.disk_density', 'sph2cyl_dust'): ('diskmint.grid.transforms', 'sph2cyl_dust'),
-    ('diskmint.disk_density', 'cyl2sph_dust'): ('diskmint.grid.transforms', 'cyl2sph_dust'),
     ('diskmint.disk_density', 'fill_nan_in_2d_array_inlog'): ('diskmint.grid.transforms', 'fill_nan_log'),
+    ('diskmint.disk_density', 'func_ext'): ('diskmint.grid.transforms', '_linear'),
+    ('diskmint.disk_density', 'sph2cyl'): ('diskmint.grid.transforms', 'sph2cyl'),
+    ('diskmint.disk_density', 'sph2cyl_dust'): ('diskmint.grid.transforms', 'sph2cyl_dust'),
+    ('diskmint.disk_density', 'copy_files_with_extension'): ('diskmint.io.model_dir', '_copy_by_extension'),
+    ('diskmint.disk_density', 'savemodel'): ('diskmint.io.model_dir', 'save_model'),
+    ('diskmint.disk_density', 'load_3dgrid_from_dat'): ('diskmint.io.radmc', 'read_grid3d'),
+    ('diskmint.disk_density', 'save_3dgrid_to_dat'): ('diskmint.io.radmc', 'write_grid3d'),
+    ('diskmint.disk_density', 'problem_setup'): ('diskmint.radmc3d_wrapper.inputs', 'write_radmc3d_inputs'),
+    ('diskmint.disk_density', 'run_radmc3d'): ('diskmint.radmc3d_wrapper.runner', 'run_radmc3d'),
+    ('diskmint.disk_density', 'get_new_dust_temperature'): ('diskmint.thermal.dust_temperature', 'compute_dust_temperature'),
+    ('diskmint.disk_density', 'set_dusttemp_at_midplane'): ('diskmint.thermal.dust_temperature', 'clean_midplane_temperature'),
+    ('diskmint.disk_density', 'func_Tgas'): ('diskmint.thermal.gas_temperature', '_heat_balance'),
+    ('diskmint.disk_density', 'smooth_gas_temp'): ('diskmint.thermal.gas_temperature', 'smooth_gas_temperature'),
+    ('diskmint.disk_density', 'solve_gastemp'): ('diskmint.thermal.gas_temperature', 'solve_gas_temperature'),
+    ('diskmint.disk_density', 'write_parametric_gas_temperature'): ('diskmint.thermal.gas_temperature', 'write_parametric_gas_temperature'),
+    ('diskmint.disk_density', 'calc_tau_new'): ('diskmint.thermal.optical_depth', 'optical_depth_cyl'),
 }
 
 USAGE = json.load(open(Path(__file__).parent / 'data' / 'legacy_usage_v17.json'))['names']
@@ -212,3 +243,28 @@ def test_mint_grid_methods_delegate(tmp_path):
     spherical.build_grid(b, para); spherical.cell_volumes(b)
     for k in ('ri', 'thetai', 'phii', 'rc', 'thetac', 'rr', 'tt', 'zr', 'vol'):
         assert np.array_equal(getattr(a, k), getattr(b, k)), k
+
+
+def test_every_old_dd_name_has_a_new_home():
+    assert {n for (m, n) in NEW_HOMES if m == 'diskmint.disk_density'} == set(LEGACY_NAMES['diskmint.disk_density'])
+
+
+@pytest.mark.parametrize('old,new', [('diskmint.modelgrid', 'diskmint.radmc3d_wrapper._radmc3dpy'),
+                                     ('diskmint.dustopac', 'diskmint.dust_properties.opacity')])
+def test_renamed_modules_are_the_same_object(old, new):
+    """modelgrid/dustopac kept every name, so the old module name is the new module itself."""
+    assert importlib.import_module(old) is importlib.import_module(new)
+
+
+def test_package_does_not_use_legacy_names():
+    """Code inside the package calls the new homes, never diskmint.disk_density / modelgrid / dustopac."""
+    pkg = Path(diskmint.__file__).parent
+    offenders = []
+    for path in pkg.rglob('*.py'):
+        if 'legacy' in path.parts:
+            continue
+        for i, line in enumerate(path.read_text().splitlines(), 1):
+            code = line.split('#')[0]
+            if re.search(r'import disk_density|import modelgrid\b|import dustopac\b|from \.(disk_density|modelgrid|dustopac)\b', code):
+                offenders.append('%s:%d' % (path.relative_to(pkg), i))
+    assert offenders == []

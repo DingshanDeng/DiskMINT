@@ -303,7 +303,7 @@ for mdisk_dust_t, \
         # os.system("cp ./opacities_temp/dustkappa_*.inp ./")
         
         # needs optool on PATH (or DISKMINT_OPTOOL); writes dustkappa_<name>_<i>.inp, _combined.inp and optool_<name>.log
-        from diskmint.dust import optool
+        from diskmint.dust_properties import optool
         optool.make_dust_opacities(data_dir, para.dustopacname_1, para.amin_1, para.amax_1, para.dust_spec_nr,
                                    pla=para.pla_dustsize,
                                    materials=(('pyr-mg70', mass_fraction_silicate), ('c', mass_fraction_carbon)),

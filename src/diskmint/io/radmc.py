@@ -259,3 +259,28 @@ def read_stars(path='stars.inp', kind='fnu', dpc=None):
             k += nlam
     return {'lam_um': lam, 'flux': flux_to(lam, fnu, kind, dpc), 'rstar': props[:, 0], 'mstar': props[:, 1],
             'pos': props[:, 2:5]}
+
+
+def write_grid3d(array, filename):
+    """
+    Saves a 3D NumPy array to a .dat file, including the shape as the first line.
+    
+    Args:
+        array (numpy.ndarray): The 3D NumPy array to save.
+        filename (str): The name of the .dat file to save the array in.
+    """
+    # Save the shape of the array
+    original_shape = array.shape
+
+    # Reshape the 3D array to 2D
+    array_2d = array.reshape(-1, array.shape[-1])
+
+    # Open the file for writing
+    with open(filename, 'w') as f:
+        # Write the shape as the first line
+        f.write(' '.join(map(str, original_shape)) + '\n')
+        
+        # Save the 2D array to the file
+        np.savetxt(f, array_2d)
+        
+    return 1

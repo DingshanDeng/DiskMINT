@@ -11,7 +11,7 @@ import pytest
 
 import diskmint.execute as exe
 import diskmint.model as model
-from diskmint import params
+from diskmint import parameters as params
 from diskmint.constants import au, ms
 
 import pinning_cases as pc

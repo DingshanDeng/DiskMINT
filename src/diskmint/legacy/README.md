@@ -12,4 +12,14 @@ name, and `dd.get_new_dust_density` is the same function as its new home
 - New code should import from the new modules. This folder is removed in v2.0; `pip install "diskmint<2"`
   keeps the old names, and `pip install diskmint==1.7.0` gives the exact v1.7 code.
 
-Files move here during the v1.8 reorganisation, as each old module is split into the new subpackages.
+Since v1.8 the four old modules exist only here:
+
+| old name | now |
+|---|---|
+| `diskmint.disk_density` | split by topic: `grid`, `density`, `thermal`, `radmc3d_wrapper`, `chemistry`, `io`, `experimental` (old name -> new home: top of `disk_density.py`) |
+| `diskmint.execute` | `diskmint.pipeline` (`runmodel` = `run_model`) |
+| `diskmint.modelgrid` | `diskmint.radmc3d_wrapper._radmc3dpy` (the same module object) |
+| `diskmint.dustopac` | `diskmint.dust_properties.opacity` (the same module object) |
+
+`diskmint.model` (`Mint`, and `Parameters` re-exported from `diskmint.parameters`) and `diskmint.constants`
+keep their real files.

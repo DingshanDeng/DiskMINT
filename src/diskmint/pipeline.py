@@ -5,8 +5,29 @@
 # created: 05/18/2023
 # Part of DiskMINT; the package version is set in pyproject.toml
 # (available as diskmint.__version__).
-"""Run a DiskMINT model: ``runmodel`` drives the RADMC-3D / VHSE / settling /
-chemistry sequence for a ``model.Mint`` object.
+"""Run a DiskMINT model as a sequence of named stages.
+
+``run_model(mint)`` does what ``execute.runmodel`` did in v1.7 (same order of operations, files and log
+messages); each stage is now its own function, so a run can stop after any stage (``stop_after``) and the
+stages can be tested on their own:
+
+=====================  ==============================================================================
+stage                  what it does
+=====================  ==============================================================================
+``dust_inputs``        optool opacities (opt-in), fracs / aave / ndsd (computed or read)
+``initial_model``      remove old outputs; write the RADMC-3D inputs and run the first mctherm, or copy
+                       the files of a previous run (``mint.bool_startover = False``)
+``sed_gaussian``       SED of the initial Gaussian disk (only without VHSE)
+``chemistry_gaussian`` chemistry grid of the initial Gaussian disk (``GSinit_`` files)
+``vhse``               the VHSE loop: settle -> mctherm -> solve_vhse -> :class:`VHSEConvergence`
+``settling``           dust settling without VHSE
+``experimental``       fragmentation / radial drift, inner rim (only when their flags are on)
+``sed``                final SED
+``chemistry``          chemistry grid + chemical network
+``save``               copy the model to ``<chemical_save_dir>/<chemical_save_name>/``
+=====================  ==============================================================================
+
+The v1.7 name ``diskmint.execute.runmodel`` still works (it is :func:`run_model`).
 """
 
 import datetime
@@ -17,11 +38,21 @@ import shutil
 
 import numpy as np
 
-from . import disk_density as dd
-from . import modelgrid
-from .errors import RADMC3DError
+from .chemistry import grid as chem_grid
+from .chemistry import network
+from .density import vertical_structure
+from .experimental import inner_rim
+from .io import model_dir as io_model_dir
+from .radmc3d_wrapper import _radmc3dpy
+from .radmc3d_wrapper import inputs
+from .radmc3d_wrapper import runner
+from .thermal import dust_temperature
+from .thermal import gas_temperature
 
 logger = logging.getLogger(__name__)
+
+STAGES = ('dust_inputs', 'initial_model', 'sed_gaussian', 'chemistry_gaussian', 'vhse', 'settling',
+          'experimental', 'sed', 'chemistry', 'save')
 
 
 # --------------------------------------------------------------------------
@@ -58,7 +89,124 @@ def _move(src, dst, required=True):
     return True
 
 
-def runmodel(mint, test_alliteration=None):
+class VHSEConvergence:
+    """When to stop the VHSE iterations (the tests ``runmodel`` did inline in v1.7, same numbers).
+
+    After each iteration the pipeline passes the relative change of the gas density, delta_rho/rho;
+    :meth:`update` decides:
+
+    - iterations 0 and 1 start from the arbitrary Gaussian disk and never count;
+    - mean(delta_rho/rho) < 1e-20 (density did not change: something went wrong): repeat the iteration, at
+      most ``n_loops`` times, then give up (``status = 'gave_up'``);
+    - max(delta_rho/rho) < ``criterion``: converged (``'converged'``);
+    - mean and max both >= the previous iteration's * (1 + ``stagnation_tol``): stop, the run will not
+      converge further (``'stagnated'``);
+    - otherwise remember this iteration's values and continue.
+
+    :meth:`check_max_loops` stops after ``n_loops`` iterations (``'max_loops'``), and :meth:`final_proceed`
+    says whether the run goes on to the SED and chemistry. With ``run_all_iterations`` only the loop count
+    stops the iterations.
+
+    Attributes:
+        done (bool): stop iterating.
+        status (str): 'running', 'converged', 'stagnated', 'gave_up' or 'max_loops'.
+        proceed (bool): continue with the rest of the run.
+    """
+
+    def __init__(self, n_loops, criterion=0.05, stagnation_tol=0.0, run_all_iterations=False, proceed=True):
+        self.n_loops = n_loops
+        self.nr_redundant_itr = int(n_loops / 1.0)  # the maximum number of redundant iterations
+        self.criterion = criterion                  # 0.1 and 0.05 tried in the past
+        self.stagnation_tol = stagnation_tol
+        self.run_all_iterations = run_all_iterations
+        self.proceed = proceed
+        self.i_redundant_iter = 0
+        self.prev_max = np.inf
+        self.prev_mean = np.inf
+        self.done = False
+        self.status = 'running'
+
+    def update(self, i_iter, difference_test, difference_test_mean_t, difference_test_max_t):
+        """Judge iteration ``i_iter`` from its delta_rho/rho array and that array's mean and max.
+
+        Returns:
+            int: the iteration number to continue from (``i_iter - 1`` when this iteration is repeated).
+        """
+        if not self.run_all_iterations:
+            if i_iter <= 1:
+                logger.info('finished the %i iteration for VHSE from an arbitrary gaussian distribution; now move on.'%(i_iter))
+
+                # here we make sure the max differences are still inf since the first iteration should not count.
+                self.prev_max = np.inf
+                self.prev_mean = np.inf
+
+            elif np.nanmean(difference_test) < 1e-20:
+                logger.info('the new density seem to be identical to the previous iteration')
+
+                if self.i_redundant_iter < self.nr_redundant_itr:
+                    logger.warning('something wrong in this iteration, repeat this iteration #%i'%(i_iter))
+
+                    i_iter = int(i_iter - 1)
+                    self.i_redundant_iter = int(self.i_redundant_iter + 1)
+
+                    logger.info('this will be the the #%i redundant iteration'%(self.i_redundant_iter))
+
+                else:
+                    logger.error('a lot iterations have issues, meet the stop criteria, please check the code before proceeding')
+                    self.done, self.status = True, 'gave_up'
+                    # proceed_code = False
+
+            else:
+
+                different_criteria = self.criterion # 0.1 and 0.05 tried in the past
+                if np.nanmax(difference_test) < different_criteria:
+                    logger.info('the delta_rho/rho is less than criteria of %.2f'%(different_criteria))
+                    logger.info('meet the criteria at itr %i' % (i_iter))
+                    self.proceed = True
+                    self.done, self.status = True, 'converged'
+
+                elif ((difference_test_mean_t >= self.prev_mean * (1.0 + self.stagnation_tol))
+                      & (difference_test_max_t >= self.prev_max * (1.0 + self.stagnation_tol))):
+                    logger.info('the differences starts to increase from this iteration')
+                    logger.info('the delta_rho/rho in previous iterations are with\nmean %.3e and max %.3e' % (self.prev_mean, self.prev_max))
+                    logger.info('the current set up might not be able to decrease this difference and converge into the set up criteria')
+                    logger.info('please consider increase nr and nphot, or allow some rise with mint.vhse_stagnation_tol')
+                    logger.warning('code still proceed; be careful with the results.')
+                    self.proceed = True
+                    self.done, self.status = True, 'stagnated'
+
+                else:
+                    self.prev_max = difference_test_max_t
+                    self.prev_mean = difference_test_mean_t
+
+        return i_iter
+
+    def check_max_loops(self, i_iter):
+        """Stop once ``n_loops`` iterations are done."""
+        if i_iter >= self.n_loops:
+            logger.info('Went through (%i) iterations, larger than the requested number (%i); loop out'%(i_iter, self.n_loops))
+            self.done = True
+            if self.status == 'running':
+                self.status = 'max_loops'
+
+    def final_proceed(self, i_iter):
+        """Whether the run continues after the last iteration (also when a test failed, if at least half of
+        the requested iterations ran)."""
+        # # record the last ratio_g2d_grid as dat instead of new
+        # filename = "ratio_g2d_grid.dat"
+        # os.system("cp ratio_g2d_grid.new " + filename)
+        if not self.proceed:
+            if i_iter > int(self.n_loops / 2.0):
+                self.proceed = True
+                logger.warning('Went though (%i) iterations. At least half of the required iterations (requested nloop = %i) have finished, code proceed, but careful on the final results'%(i_iter, self.n_loops))
+                
+            else:
+                self.proceed = False
+                logger.error('The code has some issues, meet the stop criteria, please check the code before proceeding')
+        return self.proceed
+
+
+def run_model(mint, test_alliteration=None, stop_after=None):
     """
     Run the DiskMINT model.
 
@@ -69,6 +217,8 @@ def runmodel(mint, test_alliteration=None):
         mint (object): The DiskMINT model object containing the data and parameters to be saved.
         test_alliteration (bool or None): deprecated alias of ``mint.vhse_run_all_iterations``;
             if given, it overrides that attribute for this run.
+        stop_after (str or None): name of a stage in :data:`STAGES`; the run ends after it
+            (e.g. ``'vhse'`` to stop before the final SED and the chemistry).
 
     Returns:
         bool: True if the run finished.
@@ -77,26 +227,51 @@ def runmodel(mint, test_alliteration=None):
         RADMC3DError: if a RADMC-3D call fails.
         ChemistryError: if the chemistry binaries fail.
         FileNotFoundError: if a step did not write a file the next step needs.
+        ValueError: if ``stop_after`` is not a stage name.
     """
+    if stop_after is not None and stop_after not in STAGES:
+        raise ValueError('stop_after must be one of %s, not %r' % (', '.join(STAGES), stop_after))
     start_dir = os.getcwd()
     try:
-        return _runmodel(mint, test_alliteration=test_alliteration)
+        return _run_stages(mint, test_alliteration=test_alliteration, stop_after=stop_after)
     finally:
         os.chdir(start_dir)
 
 
-def _runmodel(mint, test_alliteration=None):
-    """The body of :func:`runmodel` (runs with the cwd set to ``mint.file_dir``)."""
-    # VHSE convergence settings (B4); getattr keeps Mint objects made by older code working
-    vhse_criterion = getattr(mint, 'vhse_criterion', 0.05)
-    vhse_stagnation_tol = getattr(mint, 'vhse_stagnation_tol', 0.0)
-    if test_alliteration is None:
-        test_alliteration = getattr(mint, 'vhse_run_all_iterations', False)
+class RunState:
+    """What the stages of one run share (formerly local variables of ``runmodel``)."""
 
-    proceed_code = True
-    
-    para = mint.parameters
-    
+    def __init__(self, mint, test_alliteration=None):
+        para = mint.parameters
+        # VHSE convergence settings (B4); getattr keeps Mint objects made by older code working
+        self.vhse_criterion = getattr(mint, 'vhse_criterion', 0.05)
+        self.vhse_stagnation_tol = getattr(mint, 'vhse_stagnation_tol', 0.0)
+        if test_alliteration is None:
+            test_alliteration = getattr(mint, 'vhse_run_all_iterations', False)
+        self.test_alliteration = test_alliteration
+        self.proceed_code = True
+        self.command_mctherm = 'radmc3d mctherm'
+        self.command_sed = "radmc3d sed incl %.1f phi %.1f" % (para.incl, para.phi)  # setthreads 10"
+        self.i_iter = None          # last VHSE iteration (set by the vhse stage)
+        self.vhse_ran = False       # the vhse stage ran its loop (else the settling stage may run)
+
+
+def _run_stages(mint, test_alliteration=None, stop_after=None):
+    """The body of :func:`run_model`: the stages in order (cwd = ``mint.file_dir`` after the first)."""
+    run = RunState(mint, test_alliteration)
+    enter_model_dir(mint)
+    for name in STAGES:
+        # looked up at call time, so a stage replaced on the module (pipeline.stage_vhse = f) is used
+        globals()['stage_' + name](mint, run)
+        if name == stop_after:
+            logger.info('stopping after stage %s (stop_after)', name)
+            return run.proceed_code
+    finish_log(mint)
+    return run.proceed_code
+
+
+def enter_model_dir(mint):
+    """Create ``mint.file_dir`` if needed and make it the working directory."""
     if not os.path.isdir(mint.file_dir):
         os.mkdir(mint.file_dir)
 
@@ -112,11 +287,15 @@ def _runmodel(mint, test_alliteration=None):
     current_dir = os.path.dirname(os.path.abspath(__file__))
     logger.info('current working directory (after changed):\n' + current_dir)
 
+
+def stage_dust_inputs(mint, run):
+    """Opacities with optool (opt-in) and the dust size distribution (fracs, aave, ndsd)."""
+    para = mint.parameters
     if getattr(mint, 'make_dustkappa_with_optool', False):
         if not mint.bool_MakeDustKappa:
             raise ValueError('make_dustkappa_with_optool needs bool_MakeDustKappa = True, so that fracs.inp, '
                              'aave.inp and ndsd.inp are computed for the same size bins')
-        from .dust import optool
+        from .dust_properties import optool
         written = optool.make_opacities_for_parameters(para, mint.file_dir, **(mint.optool_options or {}))
         logger.info('built %d dust opacity files with optool in %s', len(written), mint.file_dir)
 
@@ -135,6 +314,9 @@ def _runmodel(mint, test_alliteration=None):
         mint.readin_dust_info(file_dir=mint.file_dir)
         logger.info('pre set a_ave.inp, fracs.inp, fracs_nb.inp, and ndsd.inp are read')
 
+
+def stage_initial_model(mint, run):
+    """Remove old outputs; write the RADMC-3D inputs + first mctherm, or copy a previous run's files."""
     #
     # Clean old files
     #
@@ -147,7 +329,6 @@ def _runmodel(mint, test_alliteration=None):
     #
     # Call problem_setup
     #
-    command_mctherm = 'radmc3d mctherm'
     
     # start over or read in the previous files
     if mint.bool_startover:
@@ -157,14 +338,14 @@ def _runmodel(mint, test_alliteration=None):
         #
         #  import wrapper_scripts.wrapper_disk_density as dd
 
-        dd.problem_setup(mint)
+        inputs.write_radmc3d_inputs(mint)
         logger.info("Done with problem_setup setup")
 
         # comp dust temperature of the initial Gaussian disk (raises RADMC3DError if RADMC-3D fails).
         # The optically thick midplane is cleaned here too, as in every later thermal run, so that
         # a Gaussian-only model (no VHSE) and the Gaussian-stage chemistry use the same treatment;
         # the uncleaned file is kept as dust_temperature_originalmidplane.dat.
-        dd.get_new_dust_temperature(mint, command=command_mctherm,
+        dust_temperature.compute_dust_temperature(mint, command=run.command_mctherm,
                                     bool_clean_dusttemp_midplane=mint.bool_clean_dusttemp_midplane)
         logger.info('successfully obtained the dust_temperature.dat')
     
@@ -172,7 +353,7 @@ def _runmodel(mint, test_alliteration=None):
     else:
         logger.info('Using previous setups as the initial Gaussian distribution')
 
-        dd.problem_setup(mint)
+        inputs.write_radmc3d_inputs(mint)
         logger.info("Done with problem_setup setup")
         logger.info('Copy the files needed from previous runs')
 
@@ -219,38 +400,42 @@ def _runmodel(mint, test_alliteration=None):
         for filename in glob.glob(file_dir_readin + 'dustkappa_*.inp'):
             _copy(filename, os.path.basename(filename), required=True)
 
-    command_sed = "radmc3d sed incl %.1f phi %.1f" % (para.incl, para.phi)  # setthreads 10"
+
+def stage_sed_gaussian(mint, run):
+    """SED of the initial Gaussian disk (only without VHSE)."""
     # Compute the sed for the Gaussian Model
-    if mint.bool_SED and mint.bool_startover and proceed_code:
+    if mint.bool_SED and mint.bool_startover and run.proceed_code:
         if not mint.bool_VHSE:
-            dd.run_radmc3d(command_sed)
+            runner.run_radmc3d(run.command_sed)
             filename = "spectrum_init_GS.out"
             _copy("spectrum.out", filename, required=True)
 
-    # Save the initial Gaussian disk before VHSE calculation    
-    if mint.bool_chemistry and proceed_code:
-        dd.chemistry_setup(mint, save_name='GSinit_' + para.chemical_save_name, bool_same_rc_as_radmc3d=mint.bool_same_rc_as_radmc3d)
 
-    # set up the test values to see when to stop the vhse iterations
-    difference_test_max_prev_itr = np.inf
-    difference_test_mean_prev_itr = np.inf
-    
+def stage_chemistry_gaussian(mint, run):
+    """Chemistry grid of the initial Gaussian disk (``GSinit_`` files)."""
+    para = mint.parameters
+    # Save the initial Gaussian disk before VHSE calculation    
+    if mint.bool_chemistry and run.proceed_code:
+        chem_grid.write_chemistry_grid(mint, save_name='GSinit_' + para.chemical_save_name, bool_same_rc_as_radmc3d=mint.bool_same_rc_as_radmc3d)
+
+
+def stage_vhse(mint, run):
+    """The VHSE loop (settling -> mctherm -> solve_vhse -> convergence test)."""
+    run.vhse_ran = bool(mint.bool_VHSE and run.proceed_code)
     # start the main loop for solving VHSE
-    if mint.bool_VHSE and proceed_code:
+    if mint.bool_VHSE and run.proceed_code:
         # results above needs to be read in
         # when import the following package
         # so import here
 
-        nloops = mint.n_vhse_loop  # set for testing now
-        nr_redundant_itr = int(nloops / 1.0) # set the maximum roduntent iteration
-        key_out = 0  # see whether to stop iterations
+        # when to stop the VHSE iterations (see VHSEConvergence)
+        convergence = VHSEConvergence(mint.n_vhse_loop, criterion=run.vhse_criterion,
+                                      stagnation_tol=run.vhse_stagnation_tol,
+                                      run_all_iterations=run.test_alliteration, proceed=run.proceed_code)
 
         # now we start from i_iter 0 for the initial Gaussian distribution
         i_iter = -1 
-        i_redundant_iter = 0
-        # for i_iter in range(1, nloops + 1):
-        # while i_iter < nloops and key_out == 0:
-        while key_out == 0:
+        while not convergence.done:
             
             i_iter = int(i_iter + 1)
             logger.info('start iteration #%i'%(i_iter))
@@ -290,7 +475,7 @@ def _runmodel(mint, test_alliteration=None):
                     #
                     # solve the dust settling
                     #
-                    dd.set_dust_settling(mint, verbose=True)
+                    vertical_structure.apply_dust_settling(mint, verbose=True)
                     logger.info('dust and gas are de-coupled, rhodust is updated according to the settling solver at itr #%i'%(i_iter))
                     
                     # move the new files as the input
@@ -299,7 +484,7 @@ def _runmodel(mint, test_alliteration=None):
                 
                 # then we need to do the thermal calculation again to get the new dust Temperature
                 # os.system("radmc3d mctherm")
-                dd.get_new_dust_temperature(mint, command=command_mctherm, bool_clean_dusttemp_midplane=mint.bool_clean_dusttemp_midplane)
+                dust_temperature.compute_dust_temperature(mint, command=run.command_mctherm, bool_clean_dusttemp_midplane=mint.bool_clean_dusttemp_midplane)
             
             # else: continue
             # we do not apply dust settling in the first iteration
@@ -309,7 +494,7 @@ def _runmodel(mint, test_alliteration=None):
             # this is for comparison and see whether the density converges
             """
             # dustdens1 = radmc3dPy.analyze.readData(dtemp=False, ddens=True, gtemp=True)
-            dustdens1 = modelgrid.readData(dtemp=False, ddens=True, gtemp=True)
+            dustdens1 = _radmc3dpy.readData(dtemp=False, ddens=True, gtemp=True)
             rhodust1  = dustdens1.rhodust.copy()
             rhogas1   = np.nansum(rhodust1, axis=3) * mint.ratio_g2d
             
@@ -324,7 +509,7 @@ def _runmodel(mint, test_alliteration=None):
             # in the case when dust settling is turned on (dust-gas de-coupled)
             # this function is getting the new gas density by solving VHSE
             # rather than really get the dust density
-            dd.get_new_dust_density(mint, 
+            vertical_structure.solve_vhse(mint, 
                                  bool_dust_settling_in_iteration=mint.bool_dust_settling) # ,
                                 #  bool_dust_fragmentation_set=mint.bool_dust_fragmentation,
                                 #  bool_dust_radial_drifting_set=mint.bool_dust_radial_drifting)
@@ -371,7 +556,7 @@ def _runmodel(mint, test_alliteration=None):
             # read in the dust density 2 (new density this iteration)
             """
             # dustdens2 = radmc3dPy.analyze.readData(dtemp=False, ddens=True, gtemp=True)
-            dustdens2 = modelgrid.readData(dtemp=False, ddens=True, gtemp=True)
+            dustdens2 = _radmc3dpy.readData(dtemp=False, ddens=True, gtemp=True)
             rhodust2  = dustdens2.rhodust.copy()
             rhogas2   = np.nansum(rhodust2, axis=3) * mint.ratio_g2d
             
@@ -403,96 +588,43 @@ def _runmodel(mint, test_alliteration=None):
             logger.info('delta_rho/rho with mean %.3e and max %.3e' % (difference_test_mean_t, difference_test_max_t))
             logger.info('-------------')
             
-            if not test_alliteration:
-                if i_iter <= 1:
-                    logger.info('finished the %i iteration for VHSE from an arbitrary gaussian distribution; now move on.'%(i_iter))
-
-                    # here we make sure the max differences are still inf since the first iteration should not count.
-                    difference_test_max_prev_itr = np.inf
-                    difference_test_mean_prev_itr = np.inf
-                
-                elif np.nanmean(difference_test) < 1e-20:
-                    logger.info('the new density seem to be identical to the previous iteration')
-                    
-                    if i_redundant_iter < nr_redundant_itr:
-                        logger.warning('something wrong in this iteration, repeat this iteration #%i'%(i_iter))
-                        
-                        i_iter = int(i_iter - 1)
-                        i_redundant_iter = int(i_redundant_iter + 1)
-                        
-                        logger.info('this will be the the #%i redundant iteration'%(i_redundant_iter))
-                    
-                    else:
-                        logger.error('a lot iterations have issues, meet the stop criteria, please check the code before proceeding')
-                        key_out = 1
-                        # proceed_code = False
-                
-                else:
-                    
-                    different_criteria = vhse_criterion # 0.1 and 0.05 tried in the past
-                    if np.nanmax(difference_test) < different_criteria:
-                        logger.info('the delta_rho/rho is less than criteria of %.2f'%(different_criteria))
-                        logger.info('meet the criteria at itr %i' % (i_iter))
-                        proceed_code = True
-                        key_out = 1 
-                        
-                    elif ((difference_test_mean_t >= difference_test_mean_prev_itr * (1.0 + vhse_stagnation_tol))
-                          & (difference_test_max_t >= difference_test_max_prev_itr * (1.0 + vhse_stagnation_tol))):
-                        logger.info('the differences starts to increase from this iteration')
-                        logger.info('the delta_rho/rho in previous iterations are with\nmean %.3e and max %.3e' % (difference_test_mean_prev_itr, difference_test_max_prev_itr))
-                        logger.info('the current set up might not be able to decrease this difference and converge into the set up criteria')
-                        logger.info('please consider increase nr and nphot, or allow some rise with mint.vhse_stagnation_tol')
-                        logger.warning('code still proceed; be careful with the results.')
-                        proceed_code = True
-                        key_out = 1
-                        
-                    else:
-                        difference_test_max_prev_itr  = difference_test_max_t
-                        difference_test_mean_prev_itr = difference_test_mean_t
+            i_iter = convergence.update(i_iter, difference_test, difference_test_mean_t, difference_test_max_t)
             
             logger.info('-------------')
             logger.info("i_iter %i done" % (i_iter))
             logger.info('-------------')
             
-            if i_iter >= nloops:
-                logger.info('Went through (%i) iterations, larger than the requested number (%i); loop out'%(i_iter, nloops))
-                key_out = 1
+            convergence.check_max_loops(i_iter)
             
-            if key_out == 1:
+            if convergence.done:
                 logger.info('this is the last iteration in VHSE')
                 logger.info('-------------')
                 
-                # # record the last ratio_g2d_grid as dat instead of new
-                # filename = "ratio_g2d_grid.dat"
-                # os.system("cp ratio_g2d_grid.new " + filename)
-                if not proceed_code:
-                    if i_iter > int(nloops / 2.0):
-                        proceed_code = True
-                        logger.warning('Went though (%i) iterations. At least half of the required iterations (requested nloop = %i) have finished, code proceed, but careful on the final results'%(i_iter, nloops))
-                        
-                    else:
-                        proceed_code = False
-                        logger.error('The code has some issues, meet the stop criteria, please check the code before proceeding')
+                run.proceed_code = convergence.final_proceed(i_iter)
                     
-                if proceed_code:
+                if run.proceed_code:
                     #
                     # calculate dust temperature
                     # solve the dust temperature in the last iteration
                     # to make sure it is the correct Tdust for this density
                     # os.system("radmc3d mctherm")
-                    dd.get_new_dust_temperature(mint, command=command_mctherm, bool_clean_dusttemp_midplane=mint.bool_clean_dusttemp_midplane)
-    
-    else: 
+                    dust_temperature.compute_dust_temperature(mint, command=run.command_mctherm, bool_clean_dusttemp_midplane=mint.bool_clean_dusttemp_midplane)
+        run.i_iter = i_iter
+
+
+def stage_settling(mint, run):
+    """Dust settling without VHSE (runs only when the vhse stage did not)."""
+    if not run.vhse_ran:
         """For the case without using VHSE but want dust settling"""
-        if mint.bool_dust_settling & proceed_code:
+        if mint.bool_dust_settling & run.proceed_code:
             # without VHSE no gas_temperature.inp exists yet; settling needs one
             # that matches the parametric gas scale height (B14)
             if not os.path.exists(os.path.join(mint.file_dir, 'gas_temperature.inp')):
-                dd.write_parametric_gas_temperature(mint)
+                gas_temperature.write_parametric_gas_temperature(mint)
             #
             # solve the dust settling
             #
-            dd.set_dust_settling(mint, verbose=True)
+            vertical_structure.apply_dust_settling(mint, verbose=True)
             
             # the dust density for the previous iteration
             filename0 = "dust_density_mdust_GS_" + "final_before_dustset.dat"
@@ -518,7 +650,7 @@ def _runmodel(mint, test_alliteration=None):
             
             # then we need to do the thermal calculation again to get the new dust Temperature
             # os.system("radmc3d mctherm")
-            dd.get_new_dust_temperature(mint, command=command_mctherm, bool_clean_dusttemp_midplane=mint.bool_clean_dusttemp_midplane)
+            dust_temperature.compute_dust_temperature(mint, command=run.command_mctherm, bool_clean_dusttemp_midplane=mint.bool_clean_dusttemp_midplane)
             
             # then if we need to get the new gas temperature based on this new dust thermal structure
             # dustdens = radmc3dPy.analyze.readData(dtemp=True, ddens=True, binary=False)
@@ -526,12 +658,15 @@ def _runmodel(mint, test_alliteration=None):
             # Tdust[Tdust < 2.7] = 2.7
             # solve_gastemp(mint, dustdens, Tdust, bool_output_gastemp=True)
             # os.system('mv gas_temperature_direct_output.inp gas_temperature.inp')
-        
+
+
+def stage_experimental(mint, run):
+    """Experimental features (off by default): fragmentation / radial drift, then the inner rim."""
     # label for the saved snapshot files (i_iter only exists when VHSE ran)
-    iter_label = str(i_iter) if mint.bool_VHSE else 'GS'
+    iter_label = str(run.i_iter) if mint.bool_VHSE else 'GS'
 
     bool_frag_andor_drift = mint.bool_dust_fragmentation or mint.bool_dust_radial_drifting
-    if bool_frag_andor_drift & proceed_code:
+    if bool_frag_andor_drift & run.proceed_code:
         
         #
         # Save old files and update dust density file
@@ -557,7 +692,7 @@ def _runmodel(mint, test_alliteration=None):
         #
         # Put the fragmentation/radial drift
         #
-        dd.get_new_dust_density(mint, 
+        vertical_structure.solve_vhse(mint, 
                             bool_dust_vhse=False,
                             bool_dust_settling_in_iteration=False, # both vhse and settling is solved previously
                             bool_dust_fragmentation_set=mint.bool_dust_fragmentation,
@@ -569,14 +704,14 @@ def _runmodel(mint, test_alliteration=None):
         
         # then we need to do the thermal calculation again to get the new dust Temperature
         # os.system("radmc3d mctherm")
-        dd.get_new_dust_temperature(mint, command=command_mctherm, bool_clean_dusttemp_midplane=mint.bool_clean_dusttemp_midplane)
+        dust_temperature.compute_dust_temperature(mint, command=run.command_mctherm, bool_clean_dusttemp_midplane=mint.bool_clean_dusttemp_midplane)
         
     """add the dust inner rim"""
-    if mint.bool_dust_inner_rim & proceed_code:
+    if mint.bool_dust_inner_rim & run.proceed_code:
         """(devloping)"""
         if not os.path.exists(os.path.join(mint.file_dir, 'gas_temperature.inp')):
-            dd.write_parametric_gas_temperature(mint)  # B14, no VHSE
-        dd.add_dust_rim(mint, verbose=True)
+            gas_temperature.write_parametric_gas_temperature(mint)  # B14, no VHSE
+        inner_rim.add_inner_rim(mint, verbose=True)
         
         # the dust density for the previous iteration
         filename0 = "dust_density_mdust_VHSE_" + "final_before_addrim.dat"
@@ -598,37 +733,44 @@ def _runmodel(mint, test_alliteration=None):
         
         # get the new thermal structure
         # os.system("radmc3d mctherm")
-        dd.get_new_dust_temperature(mint, command=command_mctherm, bool_clean_dusttemp_midplane=mint.bool_clean_dusttemp_midplane)
-    
-    if mint.bool_SED & mint.bool_VHSE & proceed_code:
+        dust_temperature.compute_dust_temperature(mint, command=run.command_mctherm, bool_clean_dusttemp_midplane=mint.bool_clean_dusttemp_midplane)
+
+
+def stage_sed(mint, run):
+    """Final SED (after VHSE or settling)."""
+    if mint.bool_SED & mint.bool_VHSE & run.proceed_code:
         #
         # Compute the sed
         #
-        dd.run_radmc3d(command_sed)
+        runner.run_radmc3d(run.command_sed)
         #
         filename = "spectrum_VHSE_final.out"
         _copy("spectrum.out", filename, required=True)
     
-    elif mint.bool_SED & mint.bool_dust_settling & proceed_code:
+    elif mint.bool_SED & mint.bool_dust_settling & run.proceed_code:
         # Compute the sed
-        dd.run_radmc3d(command_sed)
+        runner.run_radmc3d(run.command_sed)
         #
         filename = "spectrum_GS_settled.out"
         _copy("spectrum.out", filename, required=True)
 
+
+def stage_chemistry(mint, run):
+    """Chemistry grid of the final model + the chemical network."""
+    para = mint.parameters
     #
     # After the above computation, save for chemical network
     #
-    if mint.bool_chemistry & proceed_code:
+    if mint.bool_chemistry & run.proceed_code:
         # os.system("python chemical_initial_setup.py")
-        dd.chemistry_setup(mint, save_name=para.chemical_save_name, bool_same_rc_as_radmc3d=mint.bool_same_rc_as_radmc3d)
+        chem_grid.write_chemistry_grid(mint, save_name=para.chemical_save_name, bool_same_rc_as_radmc3d=mint.bool_same_rc_as_radmc3d)
         # os.system("./run_chem.sh")
 
         # for IM Lup
         # G0Hab_set = 3.439e+10 # this was what was used
         # G0Hab_set = 1.0e11 # this is the one that could give G0Hab_1AU = 1e7 (actually G0Hab_set at 2.5Rsolar is 7.4e10)
         
-        dd.runchemistry(mint, chem_code_dir=mint.chem_code_dir, G0Hab_set=para.G0Hab_set,
+        network.run_chemistry(mint, chem_code_dir=mint.chem_code_dir, G0Hab_set=para.G0Hab_set,
                        chem_bin_dir=getattr(mint, 'chem_bin_dir', None))
         # , bool_save_allab=True) # NOTE:now the bool_save_allab is abandonded. All the chemistry is saving all ab files inside the mint.file_dir
 
@@ -638,7 +780,11 @@ def _runmodel(mint, test_alliteration=None):
         for running LIME and get the synthetic line flux from LIME
         """
 
-    if mint.bool_savemodel & proceed_code: 
+
+def stage_save(mint, run):
+    """Copy the model to ``<chemical_save_dir>/<chemical_save_name>/`` (``mint.bool_savemodel``)."""
+    para = mint.parameters
+    if mint.bool_savemodel & run.proceed_code: 
         #
         # by default, the bool_savemodel is on
         # if not true, the models will only stay in the ./data file where the code is executed
@@ -657,7 +803,7 @@ def _runmodel(mint, test_alliteration=None):
         #
         # save the radmc3d model to the data directory
         #
-        dd.savemodel(mint, save_dir=os.path.join(para.chemical_save_dir, para.chemical_save_name), model_dir=mint.file_dir)
+        io_model_dir.save_model(mint, save_dir=os.path.join(para.chemical_save_dir, para.chemical_save_name), model_dir=mint.file_dir)
         
         logger.info('also saving the parameter files to')
         logger.info('%s'%(os.path.join(para.chemical_save_dir, para.chemical_save_name)))
@@ -720,11 +866,11 @@ def _runmodel(mint, test_alliteration=None):
         # mint.parameters.write_parameters_to_csv(para.chemical_save_name+'_parameters', directory=save_dir_t, extension='.csv')
         
         # save all of the chemistry outputs
-        
+
+
+def finish_log(mint):
+    para = mint.parameters
     logger.info('----------------------')
     logger.info('finished the model for')
     logger.info('%s'%(para.chemical_save_name))
     logger.info('----------------------')
-    
-    return proceed_code
-

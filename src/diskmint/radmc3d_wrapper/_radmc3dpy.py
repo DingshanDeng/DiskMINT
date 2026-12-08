@@ -18,8 +18,8 @@ import os
 
 import numpy as np
 
-from . import constants as const
-from . import dustopac
+from .. import constants as const
+from ..dust_properties import opacity as dustopac
 
 logger = logging.getLogger(__name__)
 
