@@ -91,6 +91,13 @@ def load_parameters():
                                   extension='.csv')
     for name, value in OVERRIDES.items():
         para.edit_parameter(name, new_value=value)
+    # the reference was made with v1.7.0: arithmetic radial centres and approximate cell volumes. Since
+    # v1.8.0b1 the defaults are geometric / exact, and the legacy options must reproduce v1.7 exactly (this
+    # is that check)
+    if hasattr(type(para), 'radial_centre'):
+        para.radial_centre = 'arithmetic'
+    if hasattr(type(para), 'cell_volume'):
+        para.cell_volume = 'legacy_approximate'
     return para
 
 

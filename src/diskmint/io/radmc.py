@@ -47,10 +47,9 @@ class AmrGrid:
         coordsystem (int): RADMC-3D code (100-199 spherical).
         ri, thetai, phii (np.ndarray): cell walls (cm, rad, rad).
         nr, ntheta, nphi (int): number of cells.
-        rc, thetac, phic (np.ndarray): cell centres. ``rc`` is the arithmetic mean of the walls, the convention
-            :class:`diskmint.model.Mint` uses to place the density (``Mint.rc``); radmc3dPy, and the
-            DiskMINT routines that read the grid back through it, use the geometric mean
-            (:attr:`rc_geometric`).
+        rc, thetac, phic (np.ndarray): cell centres. ``rc`` is the geometric mean of the walls, sqrt(r_i r_i+1):
+            the radmc3dPy centre and, since v1.8, the default ``Mint.rc`` (parameter ``radial_centre``).
+            :attr:`rc_arithmetic` is the v1.7 centre; theta and phi centres are arithmetic.
     """
 
     def __init__(self, coordsystem, ri, thetai, phii):
@@ -59,14 +58,19 @@ class AmrGrid:
         self.thetai = np.asarray(thetai, dtype=float)
         self.phii = np.asarray(phii, dtype=float)
         self.nr, self.ntheta, self.nphi = len(self.ri) - 1, len(self.thetai) - 1, len(self.phii) - 1
-        self.rc = 0.5 * (self.ri[1:] + self.ri[:-1])
+        self.rc = np.sqrt(self.ri[1:] * self.ri[:-1])
         self.thetac = 0.5 * (self.thetai[1:] + self.thetai[:-1])
         self.phic = 0.5 * (self.phii[1:] + self.phii[:-1])
 
     @property
     def rc_geometric(self):
-        """Radial cell centres as radmc3dPy defines them: sqrt(r_i * r_i+1)."""
-        return np.sqrt(self.ri[1:] * self.ri[:-1])
+        """Same as :attr:`rc` (sqrt(r_i * r_i+1)); kept for code written before v1.8.0b1."""
+        return self.rc
+
+    @property
+    def rc_arithmetic(self):
+        """Arithmetic radial centres (r_i + r_i+1) / 2: ``Mint.rc`` of v1.7 / ``radial_centre = 'arithmetic'``."""
+        return 0.5 * (self.ri[1:] + self.ri[:-1])
 
     @property
     def shape(self):

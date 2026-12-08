@@ -60,8 +60,9 @@ def test_amr_grid(model):
     g = dio.read_amr_grid(folder)
     assert g.shape == (NR, NT, NP) and g.ncells == NR * NT * NP
     np.testing.assert_allclose(g.ri, RI, rtol=1e-12)
-    np.testing.assert_allclose(g.rc, 0.5 * (RI[1:] + RI[:-1]), rtol=1e-12)
-    np.testing.assert_allclose(g.rc_geometric, np.sqrt(RI[1:] * RI[:-1]), rtol=1e-12)
+    np.testing.assert_allclose(g.rc, np.sqrt(RI[1:] * RI[:-1]), rtol=1e-12)
+    np.testing.assert_array_equal(g.rc_geometric, g.rc)
+    np.testing.assert_allclose(g.rc_arithmetic, 0.5 * (RI[1:] + RI[:-1]), rtol=1e-12)
     R, z = g.cylindrical()
     np.testing.assert_allclose(np.hypot(R, z), np.repeat(g.rc[:, None], NT, axis=1))
     # same walls and centres as the vendored radmc3dPy reader

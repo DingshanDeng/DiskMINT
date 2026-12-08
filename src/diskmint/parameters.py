@@ -403,6 +403,34 @@ class Parameters:
         self.edit_parameter("r_step_max", new_value=value, new_units='au', new_description='Maximum allowable step in the grid')
     
     @property
+    def radial_centre(self):
+        return self.get_parameter_value("radial_centre")
+
+    @radial_centre.setter
+    def radial_centre(self, value):
+        value = str(value).strip().lower()
+        if value not in ('geometric', 'arithmetic'):
+            raise ValueError("radial_centre must be 'geometric' or 'arithmetic', not %r" % value)
+        self.edit_parameter("radial_centre", new_value=value, new_units=None,
+                            new_description='Radial cell centre: geometric sqrt(r_i r_i+1) (v1.8 default; as radmc3dPy) '
+                                            'or arithmetic (r_i + r_i+1)/2 (v1.7 and earlier)',
+                            new_valuetype='str')
+
+    @property
+    def cell_volume(self):
+        return self.get_parameter_value("cell_volume")
+
+    @cell_volume.setter
+    def cell_volume(self, value):
+        value = str(value).strip().lower()
+        if value not in ('exact', 'legacy_approximate'):
+            raise ValueError("cell_volume must be 'exact' or 'legacy_approximate', not %r" % value)
+        self.edit_parameter("cell_volume", new_value=value, new_units=None,
+                            new_description='Cell volumes used to normalise the disk mass: exact (v1.8 default; as '
+                                            'RADMC-3D) or legacy_approximate (dr r_c^2 sin(theta) dtheta 2pi; v1.7)',
+                            new_valuetype='str')
+
+    @property
     def fmodel_filename(self):
         return self.get_parameter_value("fmodel_filename")
 
@@ -907,6 +935,19 @@ class Parameters:
         # if used, once the diff_r is larger than this,
         # the r-grid changes to linear scale
         self.r_step_max        = 0. # * au
+        #
+        # radial cell centre used to place the density (Mint.rc): 'geometric', sqrt(r_i * r_i+1), since v1.8,
+        # the same centre radmc3dPy gives when DiskMINT reads the model back (VHSE, settling, gas
+        # temperature, chemistry grid); 'arithmetic', (r_i + r_i+1)/2, reproduces v1.7 and earlier exactly.
+        # The environment variable DISKMINT_RADIAL_CENTRE sets this default (e.g. for unchanged old scripts).
+        self.radial_centre     = os.environ.get('DISKMINT_RADIAL_CENTRE') or 'geometric'
+        #
+        # cell volumes used to normalise the disk mass (Mint.vol): 'exact' since v1.8, the volume RADMC-3D uses,
+        # 2pi/3 (r_i+1^3 - r_i^3)(cos theta_i - cos theta_i+1), so the model holds exactly mdiskd;
+        # 'legacy_approximate' = dr r_c^2 sin(theta_c) dtheta 2pi (v1.7 and earlier), which is too small by
+        # ~(dr)^2/12 (arithmetic r_c) or (dr)^2/3 (geometric r_c) per unit dr, so the disk was slightly too heavy.
+        # The environment variable DISKMINT_CELL_VOLUME sets this default.
+        self.cell_volume       = os.environ.get('DISKMINT_CELL_VOLUME') or 'exact'
         #
         # thetaup needs to be large enough to include all the dust in the higher layers
         # especially for the very puffed up Gaussian disk

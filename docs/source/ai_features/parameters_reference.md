@@ -47,6 +47,8 @@ The list is in `diskmint.parameters.UNIT_PARAMETERS`.
 | `scattering_mode` | float64 | — | 0 | 0 = none, 1 = isotropic, 2 = anisotropic. |
 | `nr` | float64 | — | 30 | Radial grid cells. |
 | `r_step_max` | float64 | au | 5.0 | Maximum radial step size. |
+| `radial_centre` | str | — | `geometric` | Radial cell centre used to place the density: `geometric` = √(r_i r_i+1) (default since v1.8.0b1; the centre radmc3dPy uses when DiskMINT reads the model back for VHSE, settling, gas temperature and chemistry), `arithmetic` = (r_i + r_i+1)/2 (v1.7 and earlier; reproduces old results exactly). `$DISKMINT_RADIAL_CENTRE` sets the default. |
+| `cell_volume` | str | — | `exact` | Cell volumes used to normalise the disk mass: `exact` = 2π/3 (r_i+1³ − r_i³)(cos θ_i − cos θ_i+1), the volume RADMC-3D uses (default since v1.8.0b1; the model holds exactly `mdiskd`), `legacy_approximate` = dr r_c² sin θ_c dθ 2π (v1.7 and earlier; the disk was 0.1–0.2 % heavier than `mdiskd`). Use with `radial_centre = arithmetic` to reproduce v1.7 exactly. `$DISKMINT_CELL_VOLUME` sets the default. |
 | `ntheta` | float64 | — | 100 | Polar (θ) grid cells. |
 | `nphi` | float64 | — | 1 | Azimuthal grid cells (1 = axisymmetric). |
 | `rin` | float64 | au | 0.05 | Inner grid edge. Push to dust sublimation radius for VHSE. |

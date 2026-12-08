@@ -135,6 +135,31 @@ def theta_walls(thetaup, ntheta, ncoarse):
     return thetai
 
 
+RADIAL_CENTRES = ('geometric', 'arithmetic')
+
+
+def radial_centres(ri, kind='geometric'):
+    """Radial cell centres from the cell walls ``ri``.
+
+    Args:
+        ri (np.ndarray): radial cell walls (nr + 1).
+        kind (str): ``'geometric'`` = sqrt(r_i * r_i+1), the DiskMINT default since v1.8 and the centre radmc3dPy
+            uses when the model is read back (VHSE, settling, gas temperature, chemistry); ``'arithmetic'`` =
+            (r_i + r_i+1) / 2, DiskMINT up to v1.7 (and the RADMC-3D example run_ppdisk_simple_1); use it to
+            reproduce old results exactly.
+
+    Returns:
+        np.ndarray: nr centres. On a log grid with wall ratio q the two differ by (1 + q) / (2 sqrt q) - 1
+        ~ (ln q)^2 / 8: 0.12 % for 100 cells over 0.055-1000 au, 1.4 % for the 30 log cells of the grid paper.
+    """
+    kind = str(kind).strip().lower()
+    if kind == 'geometric':
+        return np.sqrt(ri[1:] * ri[:-1])
+    if kind == 'arithmetic':
+        return 0.5 * ( ri[1:] + ri[:-1] )     # same expression as v1.7, so results stay bit-identical
+    raise ValueError('radial_centre must be one of %s, not %r' % (', '.join(RADIAL_CENTRES), kind))
+
+
 def build_grid(mint, para):
     """Set up the RADMC-3D grid (cell walls, centres, meshes) on ``mint`` (moved from ``Mint.setup_radmc3d_grid``)."""
     # Use the parameters object to set up the radmc3d model grid
@@ -170,7 +195,11 @@ def build_grid(mint, para):
     #
     # Set the center values now
     #
-    mint.rc       = 0.5 * ( mint.ri[1:] + mint.ri[:-1] )
+    # radial centre: para.radial_centre ('geometric' since v1.8, 'arithmetic' = v1.7); see radial_centres
+    mint.radial_centre = str(getattr(para, 'radial_centre', None) or 'geometric').lower()
+    mint.rc       = radial_centres(mint.ri, mint.radial_centre)
+    # cell volumes: para.cell_volume ('exact' since v1.8, 'legacy_approximate' = v1.7); see cell_volumes
+    mint.cell_volume = str(getattr(para, 'cell_volume', None) or 'exact').lower()
     mint.thetac   = 0.5 * ( mint.thetai[1:] + mint.thetai[:-1] )
     mint.phic     = 0.5 * ( mint.phii[1:] + mint.phii[:-1] )
 
@@ -213,22 +242,43 @@ def build_grid(mint, para):
     return 1
 
 
-def cell_volumes(mint):
+CELL_VOLUMES = ('exact', 'legacy_approximate')
+
+
+def cell_volumes(mint, kind=None):
+    """Cell volumes ``mint.vol`` (nr, ntheta, nphi) of the grid, which covers the upper half of the disk only (the
+    disk mass is normalised to ``mdiskd / 2`` on it).
+
+    Args:
+        mint: model with the grid (``ri``, ``thetai``, ``phii``, ``rr``, ``tt``, ``nr``, ``ntheta``).
+        kind (str or None): ``'exact'`` = 2 pi/3 (r_i+1^3 - r_i^3)(cos theta_i - cos theta_i+1) (the volume
+            RADMC-3D uses), the default since v1.8; ``'legacy_approximate'`` = dr r_c^2 sin(theta_c) dtheta
+            2 pi, DiskMINT up to v1.7. None = ``mint.cell_volume`` (from the ``cell_volume`` parameter).
+            The disk mass is normalised with these volumes, so with the approximate ones the model holds more
+            than ``mdiskd``: per unit dr the radial factor is too small by (dr)^2/12 (arithmetic r_c) or
+            (dr)^2/3 (geometric r_c), i.e. +0.08 % / +0.32 % on the benchmark grid and +0.21 % / +0.87 % on the
+            grid-paper grid.
     """
-    # Calculate the volume
-    # calculate the volume for each cell in spherical coordinate
-    """
-
-    v_grid = mint.v_grid = np.meshgrid(mint.ri, mint.thetai, mint.phii[0], indexing = 'ij')
-    vrr         = v_grid[0]
-    vtt         = v_grid[1]
-    dvrr        = (vrr[1:mint.nr+1] - vrr[0:mint.nr])[:, 0:mint.ntheta]
-    dvtt        = (vtt[:, 1:mint.ntheta+1] - vtt[:, 0:mint.ntheta])[0:mint.nr, :]
-
-    # rr is the mid value of the grid of vrr, which should be better than adopting vrr
-    # the total vol should be what we are calculating now times 2
-    # since only half of the disk (upper part) is calculated
-
-    mint.vol = dvrr * mint.rr * np.sin(mint.tt) * 2*np.pi * mint.rr * dvtt
-
+    kind = str(kind or getattr(mint, 'cell_volume', None) or 'exact').strip().lower()
+    if kind == 'legacy_approximate':
+        # v1.7 code, unchanged (bit-identical results)
+        v_grid = mint.v_grid = np.meshgrid(mint.ri, mint.thetai, mint.phii[0], indexing = 'ij')
+        vrr         = v_grid[0]
+        vtt         = v_grid[1]
+        dvrr        = (vrr[1:mint.nr+1] - vrr[0:mint.nr])[:, 0:mint.ntheta]
+        dvtt        = (vtt[:, 1:mint.ntheta+1] - vtt[:, 0:mint.ntheta])[0:mint.nr, :]
+        #
+        # rr is the mid value of the grid of vrr, which should be better than adopting vrr
+        # the total vol should be what we are calculating now times 2
+        # since only half of the disk (upper part) is calculated
+        #
+        mint.vol = dvrr * mint.rr * np.sin(mint.tt) * 2*np.pi * mint.rr * dvtt
+    elif kind == 'exact':
+        ri, thetai = np.asarray(mint.ri), np.asarray(mint.thetai)
+        shell = (ri[1:] ** 3 - ri[:-1] ** 3) / 3.0                      # integral of r^2 dr
+        cone = np.cos(thetai[:-1]) - np.cos(thetai[1:])                 # integral of sin(theta) dtheta
+        # x 2 pi for phi (nphi = 1, axisymmetric); upper half only, like the approximate formula
+        mint.vol = (2.0 * np.pi * shell[:, None] * cone[None, :])[:, :, None] * np.ones_like(mint.rr)
+    else:
+        raise ValueError('cell_volume must be one of %s, not %r' % (', '.join(CELL_VOLUMES), kind))
     return 1

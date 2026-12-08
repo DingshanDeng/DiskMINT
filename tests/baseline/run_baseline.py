@@ -52,6 +52,9 @@ OVERRIDES = {
     'nz_cyl_LIME': 80,
 }
 N_VHSE_LOOP = 3
+# --grid paper: the radial grid of the DiskMINT grid paper (model_parameters_<M>Msolar.csv: 30 log cells from
+# 0.05 au, linear 5 au steps beyond), where the arithmetic and geometric radial centres differ most (1.4 %)
+GRID_PAPER = {'nr': 30, 'r_step_max': 5.0, 'rin': 0.05, 'rout': 1000.0}
 
 WARNING_TEXT = """\
 # WARNING: NOT A PHYSICAL MODEL
@@ -119,6 +122,19 @@ def main():
                     help='remove the output directory if it exists')
     ap.add_argument('--n-vhse-loop', type=int, default=N_VHSE_LOOP,
                     help='VHSE iterations (default %d; use 20 for the converged-VHSE case)' % N_VHSE_LOOP)
+    ap.add_argument('--radial-centre', choices=['geometric', 'arithmetic'], default=None,
+                    help="radial cell centre (default: the package default, 'geometric' since v1.8.0b1; "
+                         "'arithmetic' reproduces v1.7 and the v1.8.0-phase3 reference)")
+    ap.add_argument('--cell-volume', choices=['exact', 'legacy_approximate'], default=None,
+                    help="cell volumes for the mass normalisation (default: the package default, 'exact' since "
+                         "v1.8.0b1; 'legacy_approximate' reproduces v1.7 and the v1.8.0-phase3 reference)")
+    ap.add_argument('--nr', type=int, default=None,
+                    help='override the number of log radial cells (resolution tests; with --grid paper the 5 au '
+                         'linear steps beyond stay)')
+    ap.add_argument('--iseed', type=int, default=None,
+                    help='RADMC-3D random seed (radmc3d_iseed); another seed gives a noise-only rerun')
+    ap.add_argument('--grid', choices=['benchmark', 'paper'], default='benchmark',
+                    help='benchmark grid (nr=100) or the grid-paper radial grid (nr=30, r_step_max=5 au)')
     args = ap.parse_args()
 
     out = os.path.abspath(os.path.expanduser(args.out))
@@ -143,6 +159,17 @@ def main():
                                   extension='.csv')
     for name, value in OVERRIDES.items():
         para.edit_parameter(name, new_value=value)
+    if args.grid == 'paper':
+        for name, value in GRID_PAPER.items():
+            para.edit_parameter(name, new_value=value)
+    if args.nr is not None:
+        para.edit_parameter('nr', new_value=args.nr)
+    if args.radial_centre is not None:
+        para.radial_centre = args.radial_centre
+    if args.cell_volume is not None:
+        para.cell_volume = args.cell_volume
+    if args.iseed is not None:
+        para.set_parameter('radmc3d_iseed', args.iseed, None, 'RADMC-3D random seed', valuetype='int')
     para.edit_parameter('chemical_save_dir', new_value=save_dir)
     para.edit_parameter('chemical_save_name', new_value=MODEL_NAME)
 
@@ -179,6 +206,11 @@ def main():
         'purpose': ('REGRESSION TEST ONLY - not a physical model; VHSE NOT converged '
                     '(%d iterations, coarse grid, low nphot)' % args.n_vhse_loop),
         'diskmint_version': getattr(diskmint, '__version__', None),
+        'radial_centre': para.get_parameter_value('radial_centre'),
+        'cell_volume': para.get_parameter_value('cell_volume'),
+        'radmc3d_iseed': para.get_parameter_value('radmc3d_iseed'),
+        'grid': args.grid,
+        'nr': para.get_parameter_value('nr'),
         'diskmint_path': pkg_dir,
         'diskmint_git': _git_describe(pkg_dir),
         'python': sys.version.split()[0],
