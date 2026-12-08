@@ -240,6 +240,13 @@ def save_chemistry_inputs(mint, data_dir, output_dir):
         shutil.rmtree(destination)
     shutil.copytree(produced, destination)
     print("Saved chemistry input files to %s" % destination)
+    # the chemistry grid itself, so that `diskmint rerun-chem` / io.read_chemistry work on the saved model
+    # (the RnD runner left it in the scratch folder, which the cleanup deletes)
+    init_grid = Path(data_dir) / ("COinitgrid-%s-cyl.dat" % mint.parameters.chemical_save_name)
+    if not init_grid.is_file():
+        raise FileNotFoundError("Chemistry grid was not produced at %s" % init_grid)
+    shutil.copy2(init_grid, output_dir / init_grid.name)
+    print("Saved %s to %s" % (init_grid.name, output_dir))
 
 
 def cleanup_data_dir(data_dir, mode):
@@ -402,15 +409,18 @@ def write_setup_record(source_csv, settings, para, output_dir):
     return out_path
 
 
-def _check_command(label, command, timeout=20):
-    if shutil.which(command[0]) is None:
-        raise RuntimeError("Validation failed. %s is not on PATH." % label)
-    result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
-    output = (result.stdout + "\n" + result.stderr).strip()
-    first_line = output.splitlines()[0] if output else "no output"
-    if result.returncode != 0:
-        raise RuntimeError("Validation failed. %s returned code %i: %s" % (label, result.returncode, first_line))
-    print("%s check: OK (%s)" % (label, first_line))
+def _check_radmc3d(timeout=20):
+    """radmc3d with no options prints its banner (with ``VERSION``) and exits; run it in a temporary folder."""
+    import tempfile
+    if shutil.which("radmc3d") is None:
+        raise RuntimeError("Validation failed. radmc3d is not on PATH.")
+    with tempfile.TemporaryDirectory() as tmp:
+        result = subprocess.run(["radmc3d"], cwd=tmp, capture_output=True, text=True, timeout=timeout, check=False)
+    output = result.stdout + "\n" + result.stderr
+    version = next((line.strip() for line in output.splitlines() if "VERSION" in line.upper()), None)
+    if result.returncode != 0 or version is None:
+        raise RuntimeError("Validation failed. radmc3d did not start (exit code %i)." % result.returncode)
+    print("radmc3d check: OK (%s, %s)" % (version, shutil.which("radmc3d")))
 
 
 def validate_setup(csv_path, para, settings, input_dir, data_dir, output_root):
@@ -427,7 +437,7 @@ def validate_setup(csv_path, para, settings, input_dir, data_dir, output_root):
     if missing:
         raise FileNotFoundError("Validation failed. Missing input pattern(s) in %s: %s" % (input_dir, ", ".join(missing)))
     print("diskmint check: OK (%s, %s)" % (diskmint.__version__, Path(diskmint.__file__).resolve().parent))
-    _check_command("radmc3d", ["radmc3d", "info"])
+    _check_radmc3d()
     if settings["run_make_dustkappa"]:
         from .dust_properties import optool
         print("optool check: OK (%s)" % optool.optool_version())

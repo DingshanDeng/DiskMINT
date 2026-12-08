@@ -122,3 +122,22 @@ def test_saved_g0_is_exact(tmp_path):
     (struc / 'diskparameters').write_text('%s \n%s \n1e-12 \n' % (np.float64(1.4e11), g0))
     assert rerun.saved_g0(str(tmp_path)) == g0
     assert rerun.saved_g0(str(tmp_path / 'nothing')) is None
+
+
+def test_inputs_only_saves_the_chemistry_grid(tmp_path, monkeypatch):
+    """inputs-only mode must also keep COinitgrid in the saved model (needed by rerun-chem / io.read_chemistry)."""
+    import types
+    from diskmint import chemistry
+    data, out = tmp_path / 'data', tmp_path / 'out'
+    data.mkdir()
+    out.mkdir()
+
+    def fake_write(mint):
+        (data / 'chemistry' / 'data' / 'struc').mkdir(parents=True)
+        (data / 'COinitgrid-m-cyl.dat').write_text('grid')
+        return str(data / 'chemistry')
+    monkeypatch.setattr(chemistry, 'write_chemistry_inputs', fake_write)
+    mint = types.SimpleNamespace(parameters=types.SimpleNamespace(chemical_save_name='m'))
+    cli.save_chemistry_inputs(mint, data, out)
+    assert (out / 'COinitgrid-m-cyl.dat').read_text() == 'grid'
+    assert (out / 'chemistry' / 'data' / 'struc').is_dir()
