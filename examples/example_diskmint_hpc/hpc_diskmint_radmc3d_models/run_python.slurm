@@ -6,7 +6,7 @@
 #SBATCH --output=logs/py_helper_%j.out
 #SBATCH --error=logs/py_helper_%j.err
 #SBATCH --partition=standard
-#SBATCH --account=pascucci
+#SBATCH --account=YOUR_ACCOUNT
 
 # Load your conda env
 # source activate your_env  # or: module load anaconda; conda activate your_env

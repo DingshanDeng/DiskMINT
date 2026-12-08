@@ -597,7 +597,7 @@ class BayesGridInfer:
         savefile: str | None = None,
         show: bool = True,
     ):
-        """
+        r"""
         Corner plot of marginal posteriors.
 
         The gtd axis is replaced by the display quantity (dtg or Mdust) if

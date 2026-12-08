@@ -27,7 +27,7 @@ garden = [
 ]
 
 [project.scripts]
-# `diskmint run model.csv`, `diskmint grid-gen ...`, `diskmint rerun-chem ...` (diskmint/cli.py)
+# `diskmint run model.csv`, `grid-gen`, `rerun-chem`, `sed`, `cont`, `line` (diskmint/cli.py)
 diskmint = "diskmint.cli:main"
 
 [project.urls]

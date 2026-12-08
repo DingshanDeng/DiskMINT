@@ -191,6 +191,50 @@ Model names follow the convention:
 
 ---
 
+## Step 6 — Chemistry, SEDs, Images and Line Cubes (Stages 2 and 3)
+
+After the models are built (stage 1), two more stages post-process them, again one model per array task. The
+templates are in `examples/example_diskmint_hpc/` (see its `README.md`):
+
+| Stage | Template | Command run per model |
+|---|---|---|
+| 2 | `hpc_diskmint_chemistry/submit_chemistry.sh` | `diskmint rerun-chem <model> --network reducedRGH22` |
+| 3a | `hpc_diskmint_postprocess/run_sed_cont.sbatch` | `diskmint sed` and `diskmint cont` |
+| 3b | `hpc_diskmint_postprocess/run_line.sbatch` | `diskmint line` (needs stage 2) |
+
+```bash
+cd examples/example_diskmint_hpc/hpc_diskmint_chemistry
+GRIDS_ROOT=/path/to/radmc3d_model_grids bash submit_chemistry.sh
+
+cd ../hpc_diskmint_postprocess
+GRIDS_ROOT=/path/to/radmc3d_model_grids RESULTS_ROOT=/path/to/results \
+MOLECULE_DIR=/path/to/lamda_files MOLECULE=c18o ILINES="2 3" bash submit_postprocess.sh
+```
+
+The `sed`, `cont` and `line` commands take model folders, a list file (`--listfile`, with `--task-id` to pick one
+line) or a folder to search (`--base`); `diskmint <command> --help` lists the options. The same functions are in
+Python:
+
+```python
+from diskmint.radmc3d_wrapper import sed, image, line
+from diskmint.io import read_sed
+
+sed.run_sed(model_dir, incl=30, nphot_spec=1e6, scattering_mode_max=1)
+lam_um, fnu_jy = read_sed(model_dir, kind="jy", dpc=150)
+image.continuum_image(model_dir, [1254.0], outdir="cont", dpc=150, fwhm_arcsec=0.15)
+line.line_image(model_dir, "c18o", iline=2, molecule_dir="lamda", outdir="lines")
+```
+
+Notes:
+
+- DiskMINT models have `scattering_mode_max = 0`, so SEDs and images have no scattering unless you set it
+  (`--scattering-mode-max 1`); then also raise `nphot_spec` (SED, RADMC-3D default 1e4) or `nphot_scat` (images).
+- `diskmint line` uses the molecule's own abundance from the chemistry result. The standard networks give C18O only,
+  so other CO isotopologues need an explicit scaling (`--abundance-from C18O --abundance-factor ...`).
+- The line cube's microturbulent width is sqrt(alpha) c_s with `--alpha` (default 0, thermal width only, as the grid).
+
+---
+
 ## Resource Guidelines
 
 | Grid size | Typical resources per model |

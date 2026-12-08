@@ -9,7 +9,6 @@ Refactored DiskMINT model runner for HPC array jobs
 
 import os, sys, copy, shutil, glob
 import numpy as np
-import platform
 import time
 import argparse
 
@@ -29,13 +28,7 @@ def main():
     
     time0 = time.time()
     
-    # Package setup
-    if platform.node() == 'garnet':
-        package_position = "/home/dingshandeng/github/DiskMINT"
-    else: # this is on hpc
-        package_position = "/home/u24/dingshandeng/github/DiskMINT"
-        
-    sys.path.append(os.path.join(package_position, 'src'))
+    # DiskMINT must be installed in the active environment (pip install -e . in the DiskMINT folder)
     import diskmint.constants as const
     import diskmint.model as model
     import diskmint.disk_density as dd

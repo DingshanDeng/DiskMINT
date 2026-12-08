@@ -5,7 +5,7 @@ set -e  # Exit on error
 
 # Configuration
 MODEL_DATE="20260222_0" # Model date identifier for organizing outputs
-# MODEL_DIR="/groups/pascucci/dingshandeng/diskmint_model_grids_0p3ms_test/radmc3d_model_grids_test/" # Base
+# MODEL_DIR="/path/to/diskmint_model_grids_0p3ms_test/radmc3d_model_grids_test/" # Base
 # Now the model dir is set up directly by running the generate_grid.py on the local machine,
 # And it is stored inside the 4th col of $GRID_FILE (grids/grid_x.csv file).
 # so we don't need to specify it here. --- IGNORE ---
@@ -27,13 +27,13 @@ GRID_FILE="grids/grid_0p7ms_rerun_20260222.csv"
 # python generate_grid.py --output ${GRID_FILE} --grid ${GRID_TYPE} --mstar ${MSTAR} --model_dir ${MODEL_DIR}
 
 # and past executions
-# python generate_grid.py --output grids/grid_0p3ms_20260219.csv --grid extended --mstar 0.3 --model_dir /groups/pascucci/dingshandeng/diskmint_model_grids_0p3ms/radmc3d_model_grids/
+# python generate_grid.py --output grids/grid_0p3ms_20260219.csv --grid extended --mstar 0.3 --model_dir /path/to/diskmint_model_grids_0p3ms/radmc3d_model_grids/
 
-# python generate_grid.py --output grids/grid_0p3ms_rerun_20260220.csv --grid supplementary --mstar 0.3 --model_dir /groups/pascucci/dingshandeng/diskmint_model_grids_0p3ms_rerun/radmc3d_model_grids/ 
+# python generate_grid.py --output grids/grid_0p3ms_rerun_20260220.csv --grid supplementary --mstar 0.3 --model_dir /path/to/diskmint_model_grids_0p3ms_rerun/radmc3d_model_grids/ 
 
-# python generate_grid.py --output grids/grid_0p7ms_20260220.csv --grid extended --mstar 0.7 --model_dir /groups/pascucci/dingshandeng/diskmint_model_grids_0p7ms/radmc3d_model_grids/ 
+# python generate_grid.py --output grids/grid_0p7ms_20260220.csv --grid extended --mstar 0.7 --model_dir /path/to/diskmint_model_grids_0p7ms/radmc3d_model_grids/ 
 
-# python generate_grid.py --output grids/grid_0p7ms_rerun_20260222.csv --grid supplementary --mstar 0.7 --model_dir /groups/pascucci/dingshandeng/diskmint_model_grids_0p7ms_rerun/radmc3d_model_grids/
+# python generate_grid.py --output grids/grid_0p7ms_rerun_20260222.csv --grid supplementary --mstar 0.7 --model_dir /path/to/diskmint_model_grids_0p7ms_rerun/radmc3d_model_grids/
 
 # """
 

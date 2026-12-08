@@ -1,4 +1,4 @@
-"""Command line interface: ``diskmint run``, ``diskmint grid-gen``, ``diskmint rerun-chem``.
+"""Command line interface: ``diskmint run | grid-gen | rerun-chem | sed | cont | line``.
 
 ``diskmint run model.csv``
     Run one model from one CSV. The CSV holds the DiskMINT parameters and ``run_*`` rows that say what to
@@ -16,6 +16,12 @@
 
 ``diskmint rerun-chem output/<name>``
     Run the chemical network again on a finished model (:func:`diskmint.chemistry.rerun_chemistry`).
+
+``diskmint sed | cont | line [MODEL_DIR ...] [--listfile models.txt --task-id N] --outdir DIR ...``
+    Post-process finished models: SED (:func:`diskmint.radmc3d_wrapper.sed.run_sed`), continuum images
+    (:func:`~diskmint.radmc3d_wrapper.image.continuum_image`) or LTE line cubes from the chemistry result
+    (:func:`~diskmint.radmc3d_wrapper.line.line_image`). The models are the folders given, the lines of
+    ``--listfile``, or the folders found under ``--base``; ``--task-id`` (e.g. ``$SLURM_ARRAY_TASK_ID``) picks one.
 
 Ported in v1.8 from the stable runner (``run_model_stable.py``) and ``generate_model_grid_csvs.py`` of the
 DiskMINT research scripts; CSVs written for those run unchanged.
@@ -672,6 +678,161 @@ def generate_grid(args):
 # entry point
 # ---------------------------------------------------------------------------------------------------------
 
+def _float_pair(text):
+    vals = [float(v) for v in str(text).split(',') if v.strip()]
+    if len(vals) not in (1, 2):
+        raise argparse.ArgumentTypeError("give 'a' or 'a,b'")
+    return (vals[0], vals[-1])
+
+
+def _int_e(text):
+    return int(float(text))          # accepts 1e7
+
+
+def _or0(value):
+    return 0.0 if value is None else value
+
+
+def select_models(args, kind):
+    """The model folders of a ``sed`` / ``cont`` / ``line`` command (see the module docstring)."""
+    from .radmc3d_wrapper import batch
+    if args.model_dirs:
+        paths = list(args.model_dirs)
+    elif args.listfile:
+        paths = batch.read_listfile(args.listfile)
+    elif args.base:
+        paths = batch.find_model_dirs(args.base, args.pattern, kind=kind)
+    else:
+        raise SystemExit("give model folders, --listfile or --base")
+    if not paths:
+        raise SystemExit("no model folders found")
+    return batch.select_task(paths, args.task_id)
+
+
+def _postprocess(args):
+    """Run the ``sed`` / ``cont`` / ``line`` command on each selected model; return the number that failed."""
+    import contextlib
+    import traceback
+    from .radmc3d_wrapper import batch
+    kind = {"sed": "sed", "cont": "image", "line": "line"}[args.command]
+    os.makedirs(args.outdir, exist_ok=True)
+    failed = 0
+    for model_dir in select_models(args, kind):
+        model_dir = os.path.abspath(model_dir)
+        name = os.path.basename(os.path.normpath(model_dir))
+        print("[diskmint %s] %s" % (args.command, model_dir), flush=True)
+        try:
+            if args.command == "sed":
+                from .radmc3d_wrapper.sed import run_sed
+                dest = os.path.join(args.outdir, "spectrum_%s.out" % name)
+                if args.skip_existing and os.path.isfile(dest):
+                    print("  exists, skipped: %s" % dest)
+                    continue
+                stage = batch.staged_copy(model_dir, args.scratch_root, tag="diskmint_sed") \
+                    if args.use_scratch else contextlib.nullcontext(model_dir)
+                with stage as work:
+                    run_sed(work, incl=args.incl, phi=args.phi, lambda_file=args.lambda_file,
+                            nphot_spec=args.nphot_spec, setthreads=args.setthreads,
+                            scattering_mode_max=args.scattering_mode_max, extra_args=args.radmc_args,
+                            radmc3d_bin=args.radmc3d_bin, outfile=dest)
+                print("  wrote %s" % dest)
+            elif args.command == "cont":
+                from .radmc3d_wrapper.image import continuum_image
+                stage = batch.staged_copy(model_dir, args.scratch_root, tag="diskmint_cont") \
+                    if args.use_scratch else contextlib.nullcontext(model_dir)
+                with stage as work:
+                    files = continuum_image(work, args.wavelengths, outdir=args.outdir, model_name=name,
+                                            incl=_or0(args.incl), phi=_or0(args.phi), posang=args.posang,
+                                            npix=args.npix,
+                                            sizeau=args.sizeau, dpc=args.dpc, fwhm_arcsec=args.fwhm,
+                                            coord=args.coord, prefix=args.prefix, nphot_scat=args.nphot_scat,
+                                            setthreads=args.setthreads,
+                                            scattering_mode_max=args.scattering_mode_max,
+                                            extra_args=args.radmc_args, radmc3d_bin=args.radmc3d_bin,
+                                            keep_imageout=args.keep_imageout, skip_existing=args.skip_existing)
+                print("  wrote " + ", ".join(files))
+            else:
+                from .radmc3d_wrapper.line import line_image
+                for iline in args.iline:
+                    f = line_image(model_dir, args.molecule, molecule_dir=args.molecule_dir, outdir=args.outdir,
+                                   iline=iline, network=args.network, mstar_msun=args.mstar,
+                                   dust_opacity=args.dust_opacity, alpha=args.alpha,
+                                   abundance_from=args.abundance_from, abundance_factor=args.abundance_factor,
+                                   widthkms=args.widthkms, linenlam=args.linenlam, incl=_or0(args.incl),
+                                   posang=args.posang, sizeau=args.sizeau, npix=args.npix, nphot=args.nphot,
+                                   nthreads=args.setthreads or 1, dpc=args.dpc, fwhm_arcsec=args.fwhm,
+                                   keep_unconvolved=args.keep_unconvolved, keep_workdir=not args.remove_workdir,
+                                   extra_args=args.radmc_args, radmc3d_bin=args.radmc3d_bin,
+                                   skip_existing=args.skip_existing)
+                    print("  wrote %s" % f)
+        except Exception:
+            failed += 1
+            traceback.print_exc()
+            print("  FAILED: %s" % model_dir, flush=True)
+    return failed
+
+
+def _add_postprocess_parsers(sub):
+    sel = argparse.ArgumentParser(add_help=False)
+    sel.add_argument("model_dirs", nargs="*", help="model folders (or use --listfile / --base)")
+    sel.add_argument("--listfile", default=None, help="file with one model folder per line")
+    sel.add_argument("--base", default=None, help="find model folders under this folder")
+    sel.add_argument("--pattern", default=None,
+                     help="glob under --base (default: diskmintmodel* and **/output/diskmintmodel*)")
+    sel.add_argument("--task-id", type=int, default=None, help="run only this model (0-based), e.g. $SLURM_ARRAY_TASK_ID")
+    sel.add_argument("--outdir", required=True, help="folder for the results")
+    sel.add_argument("--skip-existing", action="store_true", help="skip models whose result exists")
+    sel.add_argument("--radmc3d-bin", default="radmc3d", help="RADMC-3D executable")
+    sel.add_argument("--radmc-args", default="", help="extra arguments appended to the radmc3d command")
+    sel.add_argument("--setthreads", type=_int_e, default=None, help="RADMC-3D threads")
+    sel.add_argument("--incl", type=float, default=None, help="inclination in degrees")
+    sel.add_argument("--posang", type=float, default=0.0, help="position angle in degrees (images)")
+    stage = argparse.ArgumentParser(add_help=False)
+    stage.add_argument("--use-scratch", action="store_true",
+                       help="copy the RADMC-3D inputs to node-local scratch and run there")
+    stage.add_argument("--scratch-root", default=None, help="scratch folder (default $SLURM_TMPDIR, $TMPDIR, /tmp)")
+    stage.add_argument("--scattering-mode-max", type=int, default=None,
+                       help="scattering_mode_max (default: keep the model's, 0 for DiskMINT models)")
+    stage.add_argument("--phi", type=float, default=None, help="azimuth angle in degrees")
+
+    s = sub.add_parser("sed", parents=[sel, stage], help="SED of finished models (radmc3d sed)")
+    s.add_argument("--lambda-file", default=None,
+                   help="wavelength list (camera_wavelength_micron.inp format) for radmc3d spectrum loadlambda")
+    s.add_argument("--nphot-spec", type=_int_e, default=None, help="nphot_spec (scattering photons per wavelength)")
+
+    c = sub.add_parser("cont", parents=[sel, stage], help="continuum images of finished models, as FITS")
+    c.add_argument("--wavelengths", type=_float_list, required=True, help="comma-separated wavelengths in micron")
+    c.add_argument("--npix", type=int, default=900)
+    c.add_argument("--sizeau", type=float, default=1900.0, help="image width in au")
+    c.add_argument("--dpc", type=float, default=150.0, help="distance in pc")
+    c.add_argument("--fwhm", type=_float_pair, default=None, help="beam FWHM in arcsec, 'a' or 'a,b' (default: no beam)")
+    c.add_argument("--coord", default="", help="stored in the FITS COORD keyword")
+    c.add_argument("--prefix", default="cont", help="file name prefix")
+    c.add_argument("--nphot-scat", type=_int_e, default=None, help="nphot_scat (scattering photons of the image)")
+    c.add_argument("--keep-imageout", action="store_true", help="also copy image.out to --outdir")
+
+    ln = sub.add_parser("line", parents=[sel], help="LTE line cubes from the chemistry result, as FITS")
+    ln.add_argument("--molecule", required=True, help="co, 13co, c18o or c17o")
+    ln.add_argument("--molecule-dir", required=True, help="folder with the LAMDA files molecule_<name>.inp")
+    ln.add_argument("--iline", type=int, nargs="+", default=[2], help="upper J of J -> J-1 (several allowed)")
+    ln.add_argument("--network", default=None, help="network name in the COendgrid file (if more than one)")
+    ln.add_argument("--mstar", type=float, default=None, help="stellar mass in Msun (default: from *_parameters.csv)")
+    ln.add_argument("--dust-opacity", default=None, help="dustkappa_<name>.inp to use (default: *_combined)")
+    ln.add_argument("--alpha", type=float, default=0.0, help="microturbulence sqrt(alpha)*c_s (default 0, as the grid)")
+    ln.add_argument("--abundance-from", default=None, help="scale this species' abundance (e.g. C18O)")
+    ln.add_argument("--abundance-factor", type=float, default=None, help="factor for --abundance-from")
+    ln.add_argument("--widthkms", type=float, default=5.0)
+    ln.add_argument("--linenlam", type=int, default=121)
+    ln.add_argument("--sizeau", type=float, default=1000.0)
+    ln.add_argument("--npix", type=int, default=166)
+    ln.add_argument("--nphot", type=_int_e, default=10000000)
+    ln.add_argument("--dpc", type=float, default=150.0, help="distance in pc")
+    ln.add_argument("--fwhm", type=_float_pair, default=(0.15, 0.15), help="beam FWHM in arcsec, 'a' or 'a,b'")
+    ln.add_argument("--no-convolve", dest="fwhm", action="store_const", const=None, help="no beam convolution")
+    ln.add_argument("--keep-unconvolved", action="store_true", help="also keep the Jy/pixel cube")
+    ln.add_argument("--remove-workdir", action="store_true", help="remove the RADMC-3D work folder afterwards")
+
+
 def build_parser():
     parser = argparse.ArgumentParser(prog="diskmint", description="DiskMINT thermochemical disk models.")
     parser.add_argument("--version", action="version", version="%(prog)s " + str(diskmint.__version__))
@@ -712,6 +873,8 @@ def build_parser():
     c.add_argument("--work-dir", default=None, help="run in this folder instead of model_dir")
     c.add_argument("--overwrite", action="store_true", help="replace an existing chemistry result")
     c.add_argument("--bin-dir", default=None, help="folder with disk_main / disk_extract")
+
+    _add_postprocess_parsers(sub)
     return parser
 
 
@@ -729,6 +892,8 @@ def main(argv=None):
                                   chem_bin_dir=args.bin_dir, work_dir=args.work_dir, overwrite=args.overwrite)
         print("chemistry %s in %s" % ("inputs written" if args.inputs_only else "done", run_dir))
         return 0
+    if args.command in ("sed", "cont", "line"):
+        return 1 if _postprocess(args) else 0
     return 2
 
 

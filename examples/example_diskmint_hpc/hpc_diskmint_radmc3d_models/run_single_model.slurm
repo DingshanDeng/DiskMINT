@@ -7,7 +7,7 @@
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=94
 #SBATCH --partition=standard
-#SBATCH --account=pascucci
+#SBATCH --account=YOUR_ACCOUNT
 
 # Load modules
 # Activate aconda environment
