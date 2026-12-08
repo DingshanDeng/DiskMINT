@@ -38,5 +38,7 @@ def forward_assignments(module_name, targets):
         targets (dict): old name -> (new module name, new attribute name).
     """
     module = sys.modules[module_name]
-    module._legacy_forward = dict(targets)
+    merged = dict(module.__dict__.get('_legacy_forward', {}))
+    merged.update(targets)
+    module.__dict__['_legacy_forward'] = merged      # several calls add up (one per Phase 4 step)
     module.__class__ = _ForwardingModule

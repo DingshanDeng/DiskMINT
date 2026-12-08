@@ -15,6 +15,7 @@ import os
 import numpy as np
 
 from . import disk_density as dd
+from .grid import spherical
 from . import params
 from .constants import au, ms, rs
 
@@ -1213,101 +1214,13 @@ class Mint:
         self.setup_wavelengths(para)
 
     def setup_radmc3d_grid(self, para):
-        # Use the parameters object to set up the radmc3d model grid
-
-        ########################
-        # Make the coordinates #
-        ########################
-        #
-        # Griding can always be a issue
-        #
-
-        # what we really want is the grids based on collumn density
-        self.ri, self.nr = dd.grid_radial_profile(para.rin, para.rout, para.nr, para.r_step_max)
-
-        if hasattr(para, 'vertical_ncoarse'):
-            #  print("Parameter 'vertical_ncoarse' exists in parameters.")
-            pass
-        else:
-            #  print("Parameter 'vertical_ncoarse' does not exist in parameters.")
-            para.vertical_ncoarse = int(0.4 * para.ntheta) # 20 # cells in the coarse regions, all the rest in fine region
-        """
-        **TO DO**
-        add the vertical_ncoarse to default parameters
-        also have the ability to set up the vertical emitting layer in the parameters
-        """
-        self.thetai  = dd.grid_vertical_layer(para.thetaup, para.ntheta, para.vertical_ncoarse)
-
-        #
-        # Phi (not important)
-        #
-        self.phii     = np.linspace(0.e0,np.pi*2.e0,para.nphi+1)
-
-        #
-        # Set the center values now
-        #
-        self.rc       = 0.5 * ( self.ri[1:] + self.ri[:-1] )
-        self.thetac   = 0.5 * ( self.thetai[1:] + self.thetai[:-1] )
-        self.phic     = 0.5 * ( self.phii[1:] + self.phii[:-1] )
-
-        #
-        # Renew the numbers of grids at each direction
-        #""
-        self.nr       = len(self.rc)
-        self.ntheta   = len(self.thetac)
-        self.nphi     = len(self.phic)
-
-        #
-        # Make the grid
-        #
-        self.qq       = np.meshgrid(self.rc,self.thetac,self.phic,indexing='ij')
-        self.rr       = self.qq[0]
-        self.tt       = self.qq[1] # theta -- vertical
-        self.zr       = np.pi/2.e0 - self.qq[1]
-
-        ####################################################################
-        #### Setup the Coordinate Converting Info for VHSE Computation #####
-        ####################################################################
-
-        #  print('grid size: nr, ntheta = ', nr, ntheta)
-        self.nr_cyl_insitu = self.nr * 3
-        self.ntheta_cyl_insitu = self.ntheta * 3
-        #  print('insitu cylindrical grid size: nr, ntheta = ', nr_cyl_insitu, ntheta_cyl_insitu)
-
-        #############################################################
-        #### Setup the Coordinate Converting Info for LIME grid #####
-        #############################################################
-
-        # the LIME coordinate info is set up in the
-        # Parameter class, it can be modifed here, but be cautious
-        # on doing so
-        # [NOTE] this nr and nz are in cylindrical coordinate
-        # and it needs to be matched with the LIME input file
-        self.nr_cyl_LIME = para.nr_cyl_LIME
-        self.nz_cyl_LIME = para.nz_cyl_LIME
-        
-        return 1
+        """See :func:`diskmint.grid.spherical.build_grid` (body moved there in v1.8)."""
+        return spherical.build_grid(self, para)
     
 
     def calculate_volume(self):
-        """
-        # Calculate the volume
-        # calculate the volume for each cell in spherical coordinate
-        """
-
-        v_grid = self.v_grid = np.meshgrid(self.ri, self.thetai, self.phii[0], indexing = 'ij')
-        vrr         = v_grid[0]
-        vtt         = v_grid[1]
-        dvrr        = (vrr[1:self.nr+1] - vrr[0:self.nr])[:, 0:self.ntheta]
-        dvtt        = (vtt[:, 1:self.ntheta+1] - vtt[:, 0:self.ntheta])[0:self.nr, :]
-
-        # rr is the mid value of the grid of vrr, which should be better than adopting vrr
-        # the total vol should be what we are calculating now times 2
-        # since only half of the disk (upper part) is calculated
-
-        self.vol = dvrr * self.rr * np.sin(self.tt) * 2*np.pi * self.rr * dvtt
-        
-        return 1
+        """See :func:`diskmint.grid.spherical.cell_volumes` (body moved there in v1.8)."""
+        return spherical.cell_volumes(self)
     
 
     def setup_dust_density_initial_gaussian(self, para, bool_initial_setup=False):

@@ -50,7 +50,20 @@ MISSING_UNTIL = {
 }
 
 # old (module, name) -> (new module, new name); filled in by the Phase 4 steps as functions move
-NEW_HOMES = {}
+NEW_HOMES = {
+    # step 4.1a: diskmint.grid
+    ('diskmint.disk_density', 'grid_refine_inner_edge'): ('diskmint.grid.spherical', 'refine_inner_edge'),
+    ('diskmint.disk_density', 'grid_radial_profile'): ('diskmint.grid.spherical', 'radial_walls'),
+    ('diskmint.disk_density', 'grid_vertical_layer'): ('diskmint.grid.spherical', 'theta_walls'),
+    ('diskmint.disk_density', 'func_ext'): ('diskmint.grid.transforms', '_linear'),
+    ('diskmint.disk_density', 'extend_insphr'): ('diskmint.grid.transforms', 'extend_inner_sph'),
+    ('diskmint.disk_density', 'extend_insphr_dust'): ('diskmint.grid.transforms', 'extend_inner_sph_dust'),
+    ('diskmint.disk_density', 'sph2cyl'): ('diskmint.grid.transforms', 'sph2cyl'),
+    ('diskmint.disk_density', 'cyl2sph'): ('diskmint.grid.transforms', 'cyl2sph'),
+    ('diskmint.disk_density', 'sph2cyl_dust'): ('diskmint.grid.transforms', 'sph2cyl_dust'),
+    ('diskmint.disk_density', 'cyl2sph_dust'): ('diskmint.grid.transforms', 'cyl2sph_dust'),
+    ('diskmint.disk_density', 'fill_nan_in_2d_array_inlog'): ('diskmint.grid.transforms', 'fill_nan_log'),
+}
 
 USAGE = json.load(open(Path(__file__).parent / 'data' / 'legacy_usage_v17.json'))['names']
 
@@ -173,3 +186,29 @@ def test_replacing_solve_gastemp_is_seen_by_runmodel(tmp_path, monkeypatch):
     monkeypatch.setattr(dd, 'solve_gastemp', _raise_called)
     with pytest.raises(_Called):
         exe.runmodel(mint)
+
+
+def test_grid_patch_through_old_name_reaches_callers(monkeypatch):
+    """dd.sph2cyl = f must change what the package's own callers (still in disk_density) use."""
+    import diskmint.disk_density as dd
+    from diskmint.grid import transforms
+    sentinel = object()
+    monkeypatch.setattr(dd, 'sph2cyl', lambda *a, **k: sentinel)
+    assert transforms.sph2cyl(0) is sentinel
+    assert dd.sph2cyl is transforms.sph2cyl
+
+
+def test_mint_grid_methods_delegate(tmp_path):
+    """Mint.setup_radmc3d_grid / calculate_volume give the same arrays as the grid functions."""
+    import numpy as np
+    from diskmint.grid import spherical
+    sys.path.insert(0, str(Path(__file__).parent))
+    import pinning_cases
+    para = pinning_cases.load_parameters()
+    (tmp_path / 'a').mkdir(); (tmp_path / 'b').mkdir()
+    a = pinning_cases.build_mint(str(tmp_path / 'a'))
+    b = pinning_cases.build_mint(str(tmp_path / 'b'))
+    a.setup_radmc3d_grid(para); a.calculate_volume()
+    spherical.build_grid(b, para); spherical.cell_volumes(b)
+    for k in ('ri', 'thetai', 'phii', 'rc', 'thetac', 'rr', 'tt', 'zr', 'vol'):
+        assert np.array_equal(getattr(a, k), getattr(b, k)), k
