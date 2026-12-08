@@ -328,7 +328,7 @@ def _is_binary_dir(path):
             and all(os.path.isfile(os.path.join(path, b)) for b in _CHEM_BINARIES))
 
 
-def get_chemistry_paths(chem_code_name_or_path='reducedRGH22', bin_dir=None):
+def get_chemistry_paths(chem_code_name_or_path='reducedRGH22', bin_dir=None, require_binaries=True):
     """
     Resolve the chemistry network folder and the compiled binaries.
 
@@ -339,12 +339,14 @@ def get_chemistry_paths(chem_code_name_or_path='reducedRGH22', bin_dir=None):
         bin_dir (str or None): folder with ``disk_main`` and ``disk_extract``.
             If given, the binaries must be there. If None, search the PATH,
             then ``chemistry/bin`` of the source tree.
+        require_binaries (bool): if False, a missing binary is returned as None instead of raising
+            (for writing the network inputs only; v1.8).
 
     Returns:
         (chem_dir, bin_main, bin_extract): absolute paths.
 
     Raises:
-        FileNotFoundError: if the network or a binary cannot be found.
+        FileNotFoundError: if the network or (with ``require_binaries``) a binary cannot be found.
     """
     # the diskmint package folder (this file is in diskmint/chemistry/)
     current_pkg_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -383,6 +385,8 @@ def get_chemistry_paths(chem_code_name_or_path='reducedRGH22', bin_dir=None):
     # --- 2. binaries ---
     if bin_dir is not None:
         missing = [b for b in _CHEM_BINARIES if not os.path.isfile(os.path.join(bin_dir, b))]
+        if missing and not require_binaries:
+            return chem_dir, None, None
         if missing:
             raise FileNotFoundError(
                 f"chem_bin_dir = {bin_dir} does not contain {', '.join(missing)}. "
@@ -408,6 +412,8 @@ def get_chemistry_paths(chem_code_name_or_path='reducedRGH22', bin_dir=None):
     bin_main = find_binary('disk_main')
     bin_extract = find_binary('disk_extract')
 
+    if (not bin_main or not bin_extract) and not require_binaries:
+        return chem_dir, bin_main, bin_extract
     if not bin_main or not bin_extract:
         logger.error("[DiskMINT Error] Could not find Fortran binaries 'disk_main' or 'disk_extract'.")
         logger.info("Please ensure they are compiled and added to your PATH,")

@@ -10,11 +10,13 @@ gives the same numbers (1 thread -> the Monte Carlo is reproducible).
 
 Usage
 -----
-    python run_old_scripts.py --out DIR [--cases simple_1ms,p5ms,rnd_stable] [--optool PATH]
+    python run_old_scripts.py --out DIR [--cases simple_1ms,p5ms,rnd_stable,cli_stable] [--optool PATH]
 
 ``--optool`` (or ``$DISKMINT_OPTOOL``) is an optool executable; its folder is put on PATH for the
 subprocess only. Cases that need optool are skipped without one. ``--rnd`` (or ``$DISKMINT_RND_DIR``) points at the RnD
-repository for the ``rnd_stable`` case, which is skipped without it.
+repository for the ``rnd_stable`` case, which is skipped without it. ``cli_stable`` runs the same CSV and inputs
+with ``python -m diskmint run`` (v1.8 CLI); ``compare_baseline.py OUT/rnd_stable/... OUT/cli_stable/...`` checks
+that the CLI reproduces the RnD runner.
 """
 
 import argparse
@@ -55,6 +57,8 @@ CASES = {
     # opacities are not shipped, so it cannot run from the repo (only its imports are checked, by
     # tests/test_legacy_names.py).
     'rnd_stable': (None, 'run_model_stable.py', ['model_parameters_stable_template.csv'], False, 'stable'),
+    # the same CSV and inputs through `python -m diskmint run` (step 4.4); compare with rnd_stable
+    'cli_stable': (None, None, ['model_parameters_stable_template.csv'], False, 'cli'),
 }
 
 
@@ -93,7 +97,7 @@ def run_case(name, out_root, optool, rnd_root):
     if os.path.exists(case_root):
         shutil.rmtree(case_root)
     ignore = shutil.ignore_patterns('data', 'output', 'model_outputs', '__pycache__', '*.ipynb')
-    if kind == 'stable':
+    if kind in ('stable', 'cli'):
         # same layout as the RnD repo: the runner finds <RnD>/0-Utils two folders above itself
         src = os.path.join(rnd_root or '', '1-model_grids', '1-3-stable_model_interface')
         if not rnd_root or not os.path.isdir(src):
@@ -109,7 +113,7 @@ def run_case(name, out_root, optool, rnd_root):
         shutil.copytree(os.path.join(REPO, 'examples', 'example_utils'), os.path.join(case_root, 'example_utils'),
                         ignore=ignore)
     extra = {}
-    if kind == 'stable':
+    if kind in ('stable', 'cli'):
         # The RnD 0-Utils/diskmint_utils.py (needed only to make opacities with optool) sets its package path
         # for two named hosts only and fails elsewhere; use the runner's other mode instead: shipped opacities
         # + size-distribution files from the 1 Msun example in input/.
@@ -140,7 +144,10 @@ def run_case(name, out_root, optool, rnd_root):
     if optool:
         env['PATH'] = os.path.dirname(os.path.abspath(optool)) + os.pathsep + env['PATH']
         env['DISKMINT_OPTOOL'] = os.path.abspath(optool)
-    cmd = [sys.executable, script] + ([csvs[0]] if kind == 'stable' else [])
+    if kind == 'cli':
+        cmd = [sys.executable, '-m', 'diskmint', 'run', csvs[0]]
+    else:
+        cmd = [sys.executable, script] + ([csvs[0]] if kind == 'stable' else [])
     t0 = time.time()
     with open(os.path.join(case_dir, 'run_old_script.log'), 'w') as log:
         proc = subprocess.run(cmd, cwd=case_dir, env=env, stdout=log, stderr=subprocess.STDOUT)
