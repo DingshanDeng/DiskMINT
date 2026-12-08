@@ -15,8 +15,14 @@ def _has_garden_deps() -> bool:
 
 
 def test_bundled_model_paths_exist():
-    assert infer.get_model_path("band6").name == "diskmint_xgb_band6.joblib"
-    assert infer.get_model_path("band7").name == "diskmint_xgb_band7.joblib"
+    assert infer.get_model_path("band6").name == "diskmint_xgb_band6_meta.json"
+    assert infer.get_model_path("band7").name == "diskmint_xgb_band7_meta.json"
+    assert infer.get_model_path("band6", fmt="joblib").name == "diskmint_xgb_band6.joblib"
+    for band in ("band6", "band7"):
+        assert infer.get_model_path(band).is_file()
+        assert infer.get_model_path(band, fmt="joblib").is_file()
+    with pytest.raises(ValueError, match="Unknown model format"):
+        infer.get_model_path("band6", fmt="pickle")
 
 
 def test_invalid_band_name_raises():
@@ -66,3 +72,48 @@ def test_from_dataframe_requires_columns():
 
     with pytest.raises(ValueError, match="Missing required column"):
         infer.from_dataframe(pd.DataFrame({"flux_mm_mjy": [120.0]}))
+
+
+@pytest.mark.skipif(not _has_garden_deps(), reason="requires diskmint[garden] dependencies")
+@pytest.mark.parametrize("band", ["band6", "band7"])
+def test_native_models_match_joblib(band):
+    """B12: the XGBoost-format models predict exactly what the v1.7 pickles did."""
+    import warnings
+
+    import numpy as np
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        native = infer.load_model(band)
+    assert not [w for w in caught if "older version of XGBoost" in str(w.message)]
+    old = infer.load_model(band, fmt="joblib")
+    x = native["meta"]["X_train_domain"]
+    rng = np.random.default_rng(0)
+    x = np.vstack([x, rng.uniform(native["meta"]["X_min"], native["meta"]["X_max"], size=(500, x.shape[1]))])
+    assert np.array_equal(native["reg"].predict(x), old["reg"].predict(x))
+    for key in ("obs_cols", "param_cols", "include_mstar", "log_obs", "param_log_flags"):
+        assert native["meta"][key] == old["meta"][key]
+    for key in ("X_min", "X_max", "Y_q01", "Y_q99", "X_train_domain"):
+        assert np.array_equal(native["meta"][key], old["meta"][key])
+    assert native["test_r2"] == old["test_r2"]
+
+
+@pytest.mark.skipif(not _has_garden_deps(), reason="requires diskmint[garden] dependencies")
+def test_observables_from_fluxes_errors():
+    import numpy as np
+    import pandas as pd
+
+    obs = pd.DataFrame(
+        {
+            "flux_mm_mjy": [120.0], "err_flux_mm_mjy": [12.0],
+            "flux_c18o_mjy_kms": [850.0], "err_flux_c18o_mjy_kms": [85.0],
+            "distance_pc": [140.0], "mstar_msun": [0.8], "Rdust_90_au": [80.0], "err_Rdust_90_au": [8.0],
+        }
+    )
+    out = infer.observables_from_fluxes(obs)
+    assert np.isclose(out["err_Lmm_Lsun"][0] / out["Lmm_Lsun"][0], 0.1)
+    assert np.isclose(out["err_LC18O_Lsun"][0] / out["LC18O_Lsun"][0], 0.1)
+    assert out["err_Rdust_90_au"][0] == 8.0
+    assert "err_mstar_msun" not in out
+    pred = infer.from_dataframe(obs)
+    assert np.isclose(pred["Lmm_Lsun"][0], out["Lmm_Lsun"][0])
